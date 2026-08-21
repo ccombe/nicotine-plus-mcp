@@ -1,9 +1,10 @@
-"""Integration tests for MCP Server tool registration and signatures."""
+from unittest.mock import patch
 
 import pytest
 from mcp.types import CallToolResult
 
 from nicotine_mcp.server import server
+from nicotine_mcp.types import ConnectionStatus
 
 
 @pytest.mark.asyncio
@@ -26,6 +27,14 @@ async def test_server_tools_registered() -> None:
 
 @pytest.mark.asyncio
 async def test_get_connection_status_tool() -> None:
-    result = await server.call_tool("get_connection_status", {})
-    assert isinstance(result, CallToolResult)
-    assert not result.is_error
+    mock_status = ConnectionStatus(
+        connected=False,
+        username=None,
+        server_address="server.slsknet.org:2242",
+        download_folder="/tmp/downloads",
+    )
+    with patch("nicotine_mcp.server.NicotineEngine.get_instance") as mock_get_instance:
+        mock_get_instance.return_value.get_connection_status.return_value = mock_status
+        result = await server.call_tool("get_connection_status", {})
+        assert isinstance(result, CallToolResult)
+        assert not result.is_error
