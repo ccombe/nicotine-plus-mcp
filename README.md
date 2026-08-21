@@ -47,7 +47,7 @@ Add this to your MCP settings file (e.g., `claude_desktop_config.json`):
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/ccombe/nicotine-plus-mcp@v0.1.0",
+        "git+https://github.com/ccombe/nicotine-plus-mcp@v0.1.1",
         "nicotine-mcp"
       ]
     }
@@ -58,7 +58,7 @@ Add this to your MCP settings file (e.g., `claude_desktop_config.json`):
 > [!TIP]
 >
 > - `uvx` automatically downloads, installs in an isolated cache, and launches the server on demand.
-> - You can pin a specific release version by adding `@v0.1.0` (recommended for stability) or use the default `master` branch to always get the latest updates.
+> - You can pin a specific release version by adding `@v0.1.1` (recommended for stability) or use the default `master` branch to always get the latest updates.
 
 ---
 
