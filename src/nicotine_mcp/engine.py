@@ -37,6 +37,8 @@ def _map_transfer_status(status_str: str | None) -> TransferStatusEnum:
         return TransferStatusEnum.QUEUED
     if "getting status" in status_lower:
         return TransferStatusEnum.GETTING_STATUS
+    if "connecting" in status_lower:
+        return TransferStatusEnum.CONNECTING
     if "paused" in status_lower:
         return TransferStatusEnum.PAUSED
     if "filtered" in status_lower:
