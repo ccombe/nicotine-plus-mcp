@@ -20,8 +20,13 @@ from pynicotine.utils import replace_text
 
 
 class PrivateChat:
-    __slots__ = ("completions", "users", "_away_message_users", "_private_message_queue",
-                 "_ctcp_query_times")
+    __slots__ = (
+        "completions",
+        "users",
+        "_away_message_users",
+        "_private_message_queue",
+        "_ctcp_query_times",
+    )
 
     SERVER_USERNAME = "server"
 
@@ -40,7 +45,7 @@ class PrivateChat:
             ("server-login", self._server_login),
             ("server-disconnect", self._server_disconnect),
             ("start", self._start),
-            ("user-status", self._user_status)
+            ("user-status", self._user_status),
         ):
             events.connect(event_name, callback)
 
@@ -169,7 +174,7 @@ class PrivateChat:
         translated_message = None
 
         if first_paragraph.startswith(room_create_str):
-            reason = first_paragraph[len(room_create_str):]
+            reason = first_paragraph[len(room_create_str) :]
             template = _("Could not create room. Reason: %s")
 
             if reason == "Room name empty.":
@@ -179,16 +184,16 @@ class PrivateChat:
                 for pattern, translated_str in (
                     (
                         r"Room name (.*?) contains leading or trailing spaces\.",
-                        _("Room name %(room)s contains leading or trailing spaces.")
+                        _("Room name %(room)s contains leading or trailing spaces."),
                     ),
                     (
                         r"Room name (.*?) contains invalid characters\.",
-                        _("Room name %(room)s contains invalid characters.")
+                        _("Room name %(room)s contains invalid characters."),
                     ),
                     (
                         r"Room name (.*?) contains multiple following spaces\.",
-                        _("Room name %(room)s contains multiple following spaces.")
-                    )
+                        _("Room name %(room)s contains multiple following spaces."),
+                    ),
                 ):
                     match = re.fullmatch(pattern, reason)
                     if match:
@@ -202,10 +207,8 @@ class PrivateChat:
                     if match:
                         redirect_room, num_chars = match.groups()
                         translated_message = template % (
-                            _("Room name %(name)s longer than %(chars)s characters.") % {
-                                "name": redirect_room,
-                                "chars": num_chars
-                            }
+                            _("Room name %(name)s longer than %(chars)s characters.")
+                            % {"name": redirect_room, "chars": num_chars}
                         )
 
         pattern = r"user (.*?) is not logged in\."
@@ -215,8 +218,10 @@ class PrivateChat:
             events.emit("user-login-required", username)
             return None
 
-        pattern = (r"user (.*?) hasn't enabled private room add. please message them and ask them to do so "
-                   r"before trying to add them again\.")
+        pattern = (
+            r"user (.*?) hasn't enabled private room add. please message them and ask them to do so "
+            r"before trying to add them again\."
+        )
         match = re.fullmatch(pattern, first_paragraph)
         if match:
             username = match.groups()[0]
@@ -227,18 +232,20 @@ class PrivateChat:
             for pattern, translated_str in (
                 (
                     r"The room you are trying to enter \((.*?)\) is registered as private\.",
-                    _("The room you are trying to enter (%(room)s) is registered as private.")
+                    _("The room you are trying to enter (%(room)s) is registered as private."),
                 ),
                 (
                     r"The room you are trying to enter \((.*?)\) is moderated\. Please contact one of these "
                     r"moderators if you are interested in being added to the room's member list:",
-                    _("The room you are trying to enter (%(room)s) is moderated. Please contact one of these "
-                      "moderators if you are interested in being added to the room's member list:")
+                    _(
+                        "The room you are trying to enter (%(room)s) is moderated. Please contact one of these "
+                        "moderators if you are interested in being added to the room's member list:"
+                    ),
                 ),
                 (
                     r"Room \((.*?)\) is registered as public\.",
-                    _("Room (%(room)s) is registered as public.")
-                )
+                    _("Room (%(room)s) is registered as public."),
+                ),
             ):
                 match = re.fullmatch(pattern, first_paragraph)
                 if match:
@@ -250,35 +257,34 @@ class PrivateChat:
             for pattern, translated_str in (
                 (
                     r"User (.*?) is now a member of room (.*?)",
-                    _("User %(user)s is now a member of room %(room)s")
+                    _("User %(user)s is now a member of room %(room)s"),
                 ),
                 (
                     r"User (.*?) is no longer a member of room (.*?)",
-                    _("User %(user)s is no longer a member of room %(room)s")
+                    _("User %(user)s is no longer a member of room %(room)s"),
                 ),
                 (
                     r"User (.*?) is now an operator of room (.*?)",
-                    _("User %(user)s is now an operator of room %(room)s")
+                    _("User %(user)s is now an operator of room %(room)s"),
                 ),
                 (
                     r"User (.*?) is no longer an operator of room (.*?)",
-                    _("User %(user)s is no longer an operator of room %(room)s")
-                )
+                    _("User %(user)s is no longer an operator of room %(room)s"),
+                ),
             ):
                 match = re.fullmatch(pattern, first_paragraph)
                 if match:
                     username, room = match.groups()
-                    translated_message = translated_str % {
-                        "user": username,
-                        "room": room
-                    }
+                    translated_message = translated_str % {"user": username, "room": room}
                     break
 
         if translated_message is None:
             for pattern, translated_str in (
                 (
                     r"User \[(.*?)\] was added as a member of room \[(.*?)\] by operator \[(.*?)\]",
-                    _("User [%(user)s] was added as a member of room [%(room)s] by operator [%(operator)s]")
+                    _(
+                        "User [%(user)s] was added as a member of room [%(room)s] by operator [%(operator)s]"
+                    ),
                 ),
             ):
                 match = re.fullmatch(pattern, first_paragraph)
@@ -287,7 +293,7 @@ class PrivateChat:
                     translated_message = translated_str % {
                         "user": username,
                         "room": room,
-                        "operator": operator
+                        "operator": operator,
                     }
                     break
 
@@ -296,7 +302,9 @@ class PrivateChat:
                 translated_message += "\n" + remaining_message
 
             if redirect_room is not None:
-                msg = SayChatroom(room=redirect_room, message=translated_message, user=self.SERVER_USERNAME)
+                msg = SayChatroom(
+                    room=redirect_room, message=translated_message, user=self.SERVER_USERNAME
+                )
                 events.emit("say-chat-room", msg)
                 return None
 
@@ -311,7 +319,10 @@ class PrivateChat:
 
         request_time = time.monotonic()
 
-        if username in self._ctcp_query_times and request_time < self._ctcp_query_times[username] + 1:
+        if (
+            username in self._ctcp_query_times
+            and request_time < self._ctcp_query_times[username] + 1
+        ):
             # Ignoring request, because it's less than a second since the last
             # one by this user
             return
@@ -366,7 +377,10 @@ class PrivateChat:
 
         message_lower = message.lower()
 
-        if core.users.login_username and find_whole_word(core.users.login_username.lower(), message_lower) > -1:
+        if (
+            core.users.login_username
+            and find_whole_word(core.users.login_username.lower(), message_lower) > -1
+        ):
             return "self", core.users.login_username
 
         if not config.sections["words"]["watch_keywords"]:
@@ -386,19 +400,19 @@ class PrivateChat:
     def _message_user(self, msg, queued_message=False):
         """Server code 22."""
 
-        is_outgoing_message = (msg.message_id is None)
+        is_outgoing_message = msg.message_id is None
 
         username = msg.user
-        tag_username = (core.users.login_username if is_outgoing_message else username)
+        tag_username = core.users.login_username if is_outgoing_message else username
         message = msg.message
         timestamp = msg.timestamp if not msg.is_new_message else None
 
         if not is_outgoing_message:
             if not queued_message:
-                log.add_chat(_("Private message from user '%(user)s': %(message)s"), {
-                    "user": username,
-                    "message": message
-                })
+                log.add_chat(
+                    _("Private message from user '%(user)s': %(message)s"),
+                    {"user": username, "message": message},
+                )
 
                 core.send_message_to_server(MessageAcked(msg.message_id))
 
@@ -440,7 +454,7 @@ class PrivateChat:
             message = msg.message
 
         msg.message_type = self.get_message_type(message, is_outgoing_message)
-        is_action_message = (msg.message_type == "action")
+        is_action_message = msg.message_type == "action"
         is_ctcp_query = message.startswith("\x01") and message.endswith("\x01")
         ctcp_query = ""
 
@@ -455,9 +469,14 @@ class PrivateChat:
             msg.message = message = message.replace("/me ", "", 1)
 
         if not is_outgoing_message and config.sections["words"]["censorwords"]:
-            msg.message = message = censor_text(message, censored_patterns=config.sections["words"]["censored"])
+            msg.message = message = censor_text(
+                message, censored_patterns=config.sections["words"]["censored"]
+            )
 
-        if config.sections["logging"]["privatechat"] or username in config.sections["logging"]["private_chats"]:
+        if (
+            config.sections["logging"]["privatechat"]
+            or username in config.sections["logging"]["private_chats"]
+        ):
             if is_action_message:
                 formatted_message = f"* {tag_username} {message}"
             else:
@@ -465,7 +484,9 @@ class PrivateChat:
 
             log.write_log_file(
                 folder_path=log.private_chat_folder_path,
-                basename=username, text=formatted_message, timestamp=timestamp
+                basename=username,
+                text=formatted_message,
+                timestamp=timestamp,
             )
 
         if is_outgoing_message:
@@ -483,8 +504,11 @@ class PrivateChat:
 
         autoreply = config.sections["server"]["autoreply"]
 
-        if (autoreply and core.users.login_status == UserStatus.AWAY
-                and username not in self._away_message_users):
+        if (
+            autoreply
+            and core.users.login_status == UserStatus.AWAY
+            and username not in self._away_message_users
+        ):
             self.send_automatic_message(username, autoreply)
             self._away_message_users.add(username)
 

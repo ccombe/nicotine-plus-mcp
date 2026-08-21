@@ -28,7 +28,7 @@ class Interests:
             ("item-similar-users", self._item_similar_users),
             ("quit", self._quit),
             ("server-login", self._server_login),
-            ("similar-users", self._similar_users)
+            ("similar-users", self._similar_users),
         ):
             events.connect(event_name, callback)
 
@@ -137,7 +137,7 @@ class Interests:
         """Server code 110."""
 
         # Limit number of users to prevent excessive status requests
-        msg.users = msg.users[:self.MAX_SIMILAR_USERS]
+        msg.users = msg.users[: self.MAX_SIMILAR_USERS]
         new_usernames = set(x.username for x in msg.users)
 
         # Unwatch and remove old users

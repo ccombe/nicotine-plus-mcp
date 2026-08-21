@@ -155,12 +155,25 @@ class CloseConnection(InternalMessage):
 class ServerConnect(InternalMessage):
     """Sent to the networking thread to establish a server connection."""
 
-    __slots__ = ("addr", "login", "interface_name", "interface_address", "listen_port",
-                 "portmapper")
+    __slots__ = (
+        "addr",
+        "login",
+        "interface_name",
+        "interface_address",
+        "listen_port",
+        "portmapper",
+    )
     __excluded_attrs__ = {"login"}
 
-    def __init__(self, addr=None, login=None, interface_name=None, interface_address=None,
-                 listen_port=None, portmapper=None):
+    def __init__(
+        self,
+        addr=None,
+        login=None,
+        interface_name=None,
+        interface_address=None,
+        listen_port=None,
+        portmapper=None,
+    ):
         self.addr = addr
         self.login = login
         self.interface_name = interface_name
@@ -326,23 +339,23 @@ class SlskMessage:
         return UINT64_PACK(content)
 
     def has_remaining_content(self):
-        return bool(self._message[self._offset:])
+        return bool(self._message[self._offset :])
 
     def unpack_bytes(self):
 
-        length, = UINT32_UNPACK(self._message, self._offset)
+        (length,) = UINT32_UNPACK(self._message, self._offset)
         start = self._offset + 4
         self._offset = start + length
-        content = self._message[start:self._offset]
+        content = self._message[start : self._offset]
 
         return content.tobytes()
 
     def unpack_string(self):
 
-        length, = UINT32_UNPACK(self._message, self._offset)
+        (length,) = UINT32_UNPACK(self._message, self._offset)
         start = self._offset + 4
         self._offset = start + length
-        content = self._message[start:self._offset].tobytes()
+        content = self._message[start : self._offset].tobytes()
 
         try:
             string = content.decode("utf-8")
@@ -361,7 +374,7 @@ class SlskMessage:
     def unpack_ip(self):
         start = self._offset
         self._offset += 4
-        return inet_ntoa(self._message[start:self._offset].tobytes()[::-1])
+        return inet_ntoa(self._message[start : self._offset].tobytes()[::-1])
 
     def unpack_uint8(self):
         result = self._message[self._offset]
@@ -369,22 +382,22 @@ class SlskMessage:
         return result
 
     def unpack_uint16(self):
-        result, = UINT16_UNPACK(self._message, self._offset)
+        (result,) = UINT16_UNPACK(self._message, self._offset)
         self._offset += 2
         return result
 
     def unpack_int32(self):
-        result, = INT32_UNPACK(self._message, self._offset)
+        (result,) = INT32_UNPACK(self._message, self._offset)
         self._offset += 4
         return result
 
     def unpack_uint32(self):
-        result, = UINT32_UNPACK(self._message, self._offset)
+        (result,) = UINT32_UNPACK(self._message, self._offset)
         self._offset += 4
         return result
 
     def unpack_uint64(self):
-        result, = UINT64_UNPACK(self._message, self._offset)
+        (result,) = UINT64_UNPACK(self._message, self._offset)
         self._offset += 8
         return result
 
@@ -518,10 +531,30 @@ class UserData:
     """When we join a room, the server sends us a bunch of these for each
     user."""
 
-    __slots__ = ("username", "status", "avgspeed", "uploadnum", "unknown", "files", "dirs", "slotsfull", "country")
+    __slots__ = (
+        "username",
+        "status",
+        "avgspeed",
+        "uploadnum",
+        "unknown",
+        "files",
+        "dirs",
+        "slotsfull",
+        "country",
+    )
 
-    def __init__(self, username=None, status=None, avgspeed=None, uploadnum=None, unknown=None, files=None, dirs=None,
-                 slotsfull=None, country=None):
+    def __init__(
+        self,
+        username=None,
+        status=None,
+        avgspeed=None,
+        uploadnum=None,
+        unknown=None,
+        files=None,
+        dirs=None,
+        slotsfull=None,
+        country=None,
+    ):
         self.username = username
         self.status = status
         self.avgspeed = avgspeed
@@ -565,7 +598,6 @@ class FileAttributes:
 
 
 class ParentCandidate:
-
     __slots__ = ("username", "ip_address", "port", "conn", "branch_root", "branch_level")
 
     def __init__(self, username, ip_address, port):
@@ -658,12 +690,25 @@ class Login(ServerMessage):
     version number they choose for each project.
     """
 
-    __slots__ = ("username", "passwd", "version", "minorversion", "success", "rejection_reason",
-                 "rejection_detail", "banner", "ip_address", "local_address", "server_address",
-                 "is_supporter")
+    __slots__ = (
+        "username",
+        "passwd",
+        "version",
+        "minorversion",
+        "success",
+        "rejection_reason",
+        "rejection_detail",
+        "banner",
+        "ip_address",
+        "local_address",
+        "server_address",
+        "is_supporter",
+    )
     __excluded_attrs__ = {"passwd"}
 
-    def __init__(self, username=None, passwd=None, version=None, minorversion=None, *, msg_content=None):
+    def __init__(
+        self, username=None, passwd=None, version=None, minorversion=None, *, msg_content=None
+    ):
         ServerMessage.__init__(self, msg_content)
         self.username = username
         self.passwd = passwd
@@ -775,8 +820,17 @@ class WatchUser(ServerMessage):
     As a consequence, stats can be outdated.
     """
 
-    __slots__ = ("user", "userexists", "status", "avgspeed", "uploadnum", "unknown", "files", "dirs",
-                 "country")
+    __slots__ = (
+        "user",
+        "userexists",
+        "status",
+        "avgspeed",
+        "uploadnum",
+        "unknown",
+        "files",
+        "dirs",
+        "country",
+    )
 
     def __init__(self, user=None, *, msg_content=None):
         ServerMessage.__init__(self, msg_content)
@@ -1030,7 +1084,7 @@ class UserJoinedRoom(ServerMessage):
             files=self.unpack_uint32(),
             dirs=self.unpack_uint32(),
             slotsfull=self.unpack_uint32(),
-            country=self.unpack_string()
+            country=self.unpack_string(),
         )
 
 
@@ -1060,8 +1114,16 @@ class ConnectToPeer(ServerMessage):
     a connection to our IP address and port from their end.
     """
 
-    __slots__ = ("token", "user", "conn_type", "ip_address", "port", "privileged", "obfuscation_type",
-                 "obfuscated_port")
+    __slots__ = (
+        "token",
+        "user",
+        "conn_type",
+        "ip_address",
+        "port",
+        "privileged",
+        "obfuscation_type",
+        "obfuscated_port",
+    )
 
     def __init__(self, token=None, user=None, conn_type=None, *, msg_content=None):
         ServerMessage.__init__(self, msg_content)
@@ -1099,8 +1161,16 @@ class MessageUser(ServerMessage):
     Chat phrase sent to someone or received by us in private.
     """
 
-    __slots__ = ("user", "message", "message_id", "timestamp", "is_new_message", "message_type",
-                 "mention_type", "mention_keyword")
+    __slots__ = (
+        "user",
+        "message",
+        "message_id",
+        "timestamp",
+        "is_new_message",
+        "message_type",
+        "mention_type",
+        "mention_keyword",
+    )
 
     def __init__(self, user=None, message=None, *, msg_content=None):
         ServerMessage.__init__(self, msg_content)
@@ -1787,8 +1857,17 @@ class ExactFileSearch(ServerMessage):
 
     __slots__ = ("token", "file", "folder", "size", "checksum", "user", "unknown")
 
-    def __init__(self, token=None, file=None, folder=None, size=None, checksum=None, unknown=None,
-                 *, msg_content=None):
+    def __init__(
+        self,
+        token=None,
+        file=None,
+        folder=None,
+        size=None,
+        checksum=None,
+        unknown=None,
+        *,
+        msg_content=None,
+    ):
         ServerMessage.__init__(self, msg_content)
         self.token = token
         self.file = file
@@ -2126,7 +2205,7 @@ class EmbeddedMessage(ServerMessage):
 
     def parse_network_message(self):
         self.distrib_code = self.unpack_uint8()
-        self.distrib_message = self._message[self._offset:]
+        self.distrib_message = self._message[self._offset :]
 
 
 class AcceptChildren(ServerMessage):
@@ -2223,10 +2302,7 @@ class SimilarUsers(ServerMessage):
 
         for _ in range(num):
             self.users.append(
-                SimilarUser(
-                    username=self.unpack_string(),
-                    rating=self.unpack_uint32()
-                )
+                SimilarUser(username=self.unpack_string(), rating=self.unpack_uint32())
             )
 
         if num > 1:
@@ -3165,14 +3241,24 @@ class PeerInit(PeerInitMessage):
     verification.
     """
 
-    __slots__ = ("sock", "init_user", "target_user", "conn_type", "target_username_size",
-                 "indirect_token", "indirect_request_time", "outgoing_msgs")
+    __slots__ = (
+        "sock",
+        "init_user",
+        "target_user",
+        "conn_type",
+        "target_username_size",
+        "indirect_token",
+        "indirect_request_time",
+        "outgoing_msgs",
+    )
 
-    def __init__(self, sock=None, init_user=None, target_user=None, conn_type=None, *, msg_content=None):
+    def __init__(
+        self, sock=None, init_user=None, target_user=None, conn_type=None, *, msg_content=None
+    ):
         PeerInitMessage.__init__(self, msg_content)
         self.sock = sock
-        self.init_user = init_user        # our own username
-        self.target_user = target_user    # username of peer we're connected to
+        self.init_user = init_user  # our own username
+        self.target_user = target_user  # username of peer we're connected to
         self.conn_type = conn_type
         self.target_username_size = None  # in bytes
         self.indirect_token = None
@@ -3197,7 +3283,6 @@ class PeerInit(PeerInitMessage):
 
 
 class PeerMessage(SlskMessage):
-
     __slots__ = ("username", "sock", "addr", "allowed_responses")
     msg_type = MessageType.PEER
 
@@ -3275,12 +3360,27 @@ class SharedFileListResponse(PeerMessage):
     SharedFileListRequest.
     """
 
-    __slots__ = ("list", "unknown", "privatelist", "built", "permission_level",
-                 "public_shares", "buddy_shares", "trusted_shares")
+    __slots__ = (
+        "list",
+        "unknown",
+        "privatelist",
+        "built",
+        "permission_level",
+        "public_shares",
+        "buddy_shares",
+        "trusted_shares",
+    )
     __excluded_attrs__ = {"list", "privatelist", "built"}
 
-    def __init__(self, public_shares=None, buddy_shares=None, trusted_shares=None,
-                 permission_level=None, *, msg_content=None):
+    def __init__(
+        self,
+        public_shares=None,
+        buddy_shares=None,
+        trusted_shares=None,
+        permission_level=None,
+        *,
+        msg_content=None,
+    ):
         PeerMessage.__init__(self, msg_content)
         self.public_shares = public_shares
         self.buddy_shares = buddy_shares
@@ -3309,8 +3409,11 @@ class SharedFileListResponse(PeerMessage):
 
         except Exception as error:
             from pynicotine.logfacility import log
+
             msg_list = self.pack_uint32(0)
-            log.add(_("Unable to read shares database. Please rescan your shares. Error: %s"), error)
+            log.add(
+                _("Unable to read shares database. Please rescan your shares. Error: %s"), error
+            )
 
         return msg_list
 
@@ -3329,7 +3432,10 @@ class SharedFileListResponse(PeerMessage):
         if self.permission_level and self.public_shares:
             share_groups.append(self.public_shares)
 
-        if self.permission_level in {PermissionLevel.BUDDY, PermissionLevel.TRUSTED} and self.buddy_shares:
+        if (
+            self.permission_level in {PermissionLevel.BUDDY, PermissionLevel.TRUSTED}
+            and self.buddy_shares
+        ):
             share_groups.append(self.buddy_shares)
 
         if self.permission_level == PermissionLevel.TRUSTED and self.trusted_shares:
@@ -3443,12 +3549,30 @@ class FileSearchResponse(PeerMessage):
     message.
     """
 
-    __slots__ = ("search_username", "token", "list", "privatelist", "freeulslots",
-                 "ulspeed", "inqueue", "unknown")
+    __slots__ = (
+        "search_username",
+        "token",
+        "list",
+        "privatelist",
+        "freeulslots",
+        "ulspeed",
+        "inqueue",
+        "unknown",
+    )
     __excluded_attrs__ = {"list", "privatelist"}
 
-    def __init__(self, search_username=None, token=None, shares=None, freeulslots=None,
-                 ulspeed=None, inqueue=None, private_shares=None, *, msg_content=None):
+    def __init__(
+        self,
+        search_username=None,
+        token=None,
+        shares=None,
+        freeulslots=None,
+        ulspeed=None,
+        inqueue=None,
+        private_shares=None,
+        *,
+        msg_content=None,
+    ):
         PeerMessage.__init__(self, msg_content)
         self.search_username = search_username
         self.token = token
@@ -3488,7 +3612,9 @@ class FileSearchResponse(PeerMessage):
         self._offset = 0
         self._message = memoryview(decompressor.decompress(self._message, 4))
         self._offset = username_len = self.unpack_uint32()
-        self._message = memoryview(decompressor.decompress(decompressor.unconsumed_tail, username_len + 4))
+        self._message = memoryview(
+            decompressor.decompress(decompressor.unconsumed_tail, username_len + 4)
+        )
         self.token = self.unpack_uint32()
 
         if self.token not in self.allowed_responses:
@@ -3497,7 +3623,9 @@ class FileSearchResponse(PeerMessage):
 
         # Optimization: only decompress the rest of the message when needed
         self._offset = 0
-        self._message = memoryview(decompressor.decompress(decompressor.unconsumed_tail, max_uncompressed_size))
+        self._message = memoryview(
+            decompressor.decompress(decompressor.unconsumed_tail, max_uncompressed_size)
+        )
 
         if not decompressor.unconsumed_tail:
             self._parse_remaining_network_message()
@@ -3562,8 +3690,17 @@ class UserInfoResponse(PeerMessage):
     __slots__ = ("descr", "pic", "totalupl", "queuesize", "slotsavail", "uploadallowed", "has_pic")
     __excluded_attrs__ = {"pic"}
 
-    def __init__(self, descr=None, pic=None, totalupl=None, queuesize=None,
-                 slotsavail=None, uploadallowed=None, *, msg_content=None):
+    def __init__(
+        self,
+        descr=None,
+        pic=None,
+        totalupl=None,
+        queuesize=None,
+        slotsavail=None,
+        uploadallowed=None,
+        *,
+        msg_content=None,
+    ):
         PeerMessage.__init__(self, msg_content)
         self.descr = descr
         self.pic = pic
@@ -3603,7 +3740,7 @@ class UserInfoResponse(PeerMessage):
 
         # To prevent errors, ensure that >= 4 bytes are left. Museek+ incorrectly sends
         # slotsavail as an integer, resulting in 3 bytes of garbage here.
-        if len(self._message[self._offset:]) >= 4:
+        if len(self._message[self._offset :]) >= 4:
             self.uploadallowed = self.unpack_uint32()
 
 
@@ -3660,7 +3797,9 @@ class FolderContentsResponse(PeerMessage):
         dir_len = self.unpack_uint32()
 
         self._offset = 4  # Skip token
-        self._message = memoryview(message_bytes + decompressor.decompress(decompressor.unconsumed_tail, dir_len))
+        self._message = memoryview(
+            message_bytes + decompressor.decompress(decompressor.unconsumed_tail, dir_len)
+        )
         self.dir = self.unpack_string()
 
         if self.username + self.dir not in self.allowed_responses:
@@ -3668,7 +3807,9 @@ class FolderContentsResponse(PeerMessage):
 
         # Optimization: only decompress the rest of the message when needed
         self._offset = 0
-        self._message = memoryview(decompressor.decompress(decompressor.unconsumed_tail, max_uncompressed_size))
+        self._message = memoryview(
+            decompressor.decompress(decompressor.unconsumed_tail, max_uncompressed_size)
+        )
 
         if not decompressor.unconsumed_tail:
             self._parse_remaining_network_message()
@@ -3981,7 +4122,6 @@ class UnknownPeerMessage(PeerMessage):
 
 
 class FileMessage(SlskMessage):
-
     __slots__ = ("sock", "username")
     msg_type = MessageType.FILE
 
@@ -4048,7 +4188,6 @@ class FileOffset(FileMessage):
 
 
 class DistribMessage(SlskMessage):
-
     __slots__ = ("sock", "username")
     msg_type = MessageType.DISTRIBUTED
 
@@ -4228,7 +4367,7 @@ class DistribEmbeddedMessage(DistribMessage):
         if self._message[:3] == b"\x00\x00\x00":
             self._offset += 3
         self.distrib_code = self.unpack_uint8()
-        self.distrib_message = self._message[self._offset:]
+        self.distrib_message = self._message[self._offset :]
 
 
 # Message Events #
@@ -4292,7 +4431,7 @@ NETWORK_MESSAGE_EVENTS = {
     UserJoinedRoom: "user-joined-room",
     UserLeftRoom: "user-left-room",
     WatchUser: "watch-user",
-    WishlistInterval: "set-wishlist-interval"
+    WishlistInterval: "set-wishlist-interval",
 }
 
 
@@ -4316,44 +4455,44 @@ SERVER_MESSAGE_CODES = {
     ConnectToPeer: 18,
     MessageUser: 22,
     MessageAcked: 23,
-    FileSearchRoom: 25,           # Obsolete
+    FileSearchRoom: 25,  # Obsolete
     FileSearch: 26,
     SetStatus: 28,
     ServerPing: 32,
-    SendConnectToken: 33,         # Obsolete
-    SendDownloadSpeed: 34,        # Obsolete
+    SendConnectToken: 33,  # Obsolete
+    SendDownloadSpeed: 34,  # Obsolete
     SharedFoldersFiles: 35,
     GetUserStats: 36,
-    UploadSlotsFull: 40,          # Obsolete
+    UploadSlotsFull: 40,  # Obsolete
     Relogged: 41,
     UserSearch: 42,
-    SimilarRecommendations: 50,   # Obsolete
+    SimilarRecommendations: 50,  # Obsolete
     AddThingILike: 51,
     RemoveThingILike: 52,
     Recommendations: 54,
-    MyRecommendations: 55,        # Obsolete
+    MyRecommendations: 55,  # Obsolete
     GlobalRecommendations: 56,
     UserInterests: 57,
-    AdminCommand: 58,             # Obsolete
-    PlaceInLineRequest: 59,       # Obsolete
-    PlaceInLineResponse: 60,      # Obsolete
-    RoomAdded: 62,                # Obsolete
-    RoomRemoved: 63,              # Obsolete
+    AdminCommand: 58,  # Obsolete
+    PlaceInLineRequest: 59,  # Obsolete
+    PlaceInLineResponse: 60,  # Obsolete
+    RoomAdded: 62,  # Obsolete
+    RoomRemoved: 63,  # Obsolete
     RoomList: 64,
-    ExactFileSearch: 65,          # Obsolete
+    ExactFileSearch: 65,  # Obsolete
     AdminMessage: 66,
-    GlobalUserList: 67,           # Obsolete
-    TunneledMessage: 68,          # Obsolete
+    GlobalUserList: 67,  # Obsolete
+    TunneledMessage: 68,  # Obsolete
     PrivilegedUsers: 69,
     HaveNoParent: 71,
-    ParentIP: 73,                 # Deprecated
+    ParentIP: 73,  # Deprecated
     ParentMinSpeed: 83,
     ParentSpeedRatio: 84,
     ParentInactivityTimeout: 86,  # Obsolete
     SearchInactivityTimeout: 87,  # Obsolete
-    MinParentsInCache: 88,        # Obsolete
-    DistribPingInterval: 90,      # Obsolete
-    AddToPrivileged: 91,          # Obsolete
+    MinParentsInCache: 88,  # Obsolete
+    DistribPingInterval: 90,  # Obsolete
+    AddToPrivileged: 91,  # Obsolete
     CheckPrivileges: 92,
     EmbeddedMessage: 93,
     AcceptChildren: 100,
@@ -4371,20 +4510,20 @@ SERVER_MESSAGE_CODES = {
     RemoveThingIHate: 118,
     RoomSearch: 120,
     SendUploadSpeed: 121,
-    UserPrivileged: 122,          # Deprecated
+    UserPrivileged: 122,  # Deprecated
     GivePrivileges: 123,
-    NotifyPrivileges: 124,        # Deprecated
-    AckNotifyPrivileges: 125,     # Deprecated
+    NotifyPrivileges: 124,  # Deprecated
+    AckNotifyPrivileges: 125,  # Deprecated
     BranchLevel: 126,
     BranchRoot: 127,
-    ChildDepth: 129,              # Obsolete
+    ChildDepth: 129,  # Obsolete
     ResetDistributed: 130,
     RoomMembers: 133,
     AddRoomMember: 134,
     RemoveRoomMember: 135,
     CancelRoomMembership: 136,
     CancelRoomOwnership: 137,
-    RoomSomething: 138,           # Obsolete
+    RoomSomething: 138,  # Obsolete
     RoomMembershipGranted: 139,
     RoomMembershipRevoked: 140,
     EnableRoomInvitations: 141,
@@ -4398,21 +4537,18 @@ SERVER_MESSAGE_CODES = {
     JoinGlobalRoom: 150,
     LeaveGlobalRoom: 151,
     GlobalRoomMessage: 152,
-    RelatedSearch: 153,           # Obsolete
+    RelatedSearch: 153,  # Obsolete
     ExcludedSearchPhrases: 160,
     CantConnectToPeer: 1001,
-    CantCreateRoom: 1003
+    CantCreateRoom: 1003,
 }
 
-PEER_INIT_MESSAGE_CODES = {
-    PierceFireWall: 0,
-    PeerInit: 1
-}
+PEER_INIT_MESSAGE_CODES = {PierceFireWall: 0, PeerInit: 1}
 
 PEER_MESSAGE_CODES = {
     SharedFileListRequest: 4,
     SharedFileListResponse: 5,
-    FileSearchRequest: 8,         # Obsolete
+    FileSearchRequest: 8,  # Obsolete
     FileSearchResponse: 9,
     UserInfoRequest: 15,
     UserInfoResponse: 16,
@@ -4420,23 +4556,23 @@ PEER_MESSAGE_CODES = {
     FolderContentsResponse: 37,
     TransferRequest: 40,
     TransferResponse: 41,
-    PlaceholdUpload: 42,          # Obsolete
+    PlaceholdUpload: 42,  # Obsolete
     QueueUpload: 43,
     PlaceInQueueResponse: 44,
     UploadFailed: 46,
     UploadDenied: 50,
     PlaceInQueueRequest: 51,
     UploadQueueNotification: 52,  # Deprecated
-    UnknownPeerMessage: 12547
+    UnknownPeerMessage: 12547,
 }
 
 DISTRIBUTED_MESSAGE_CODES = {
-    DistribPing: 0,               # Deprecated
+    DistribPing: 0,  # Deprecated
     DistribSearch: 3,
     DistribBranchLevel: 4,
     DistribBranchRoot: 5,
-    DistribChildDepth: 7,         # Obsolete
-    DistribEmbeddedMessage: 93    # Deprecated
+    DistribChildDepth: 7,  # Obsolete
+    DistribEmbeddedMessage: 93,  # Deprecated
 }
 
 SERVER_MESSAGE_CLASSES = {v: k for k, v in SERVER_MESSAGE_CODES.items()}

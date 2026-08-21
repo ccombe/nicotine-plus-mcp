@@ -8,7 +8,6 @@ from pynicotine.pluginsystem import BasePlugin
 
 
 class Plugin(BasePlugin):
-
     def __init__(self, *args, **kwargs):
 
         super().__init__(*args, **kwargs)
@@ -23,11 +22,13 @@ class Plugin(BasePlugin):
             if function_name.startswith("_"):
                 continue
 
-            self.settings[function_name] = (function_name not in verbose_events)
+            self.settings[function_name] = function_name not in verbose_events
             self.metasettings[function_name] = {
                 "description": f"{function_name}()",
-                "group": "Logged Events" if function_name.endswith("_event") else "Logged Notifications",
-                "type": "bool"
+                "group": "Logged Events"
+                if function_name.endswith("_event")
+                else "Logged Notifications",
+                "type": "bool",
             }
 
         self.log("__init__()")

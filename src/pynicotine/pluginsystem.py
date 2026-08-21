@@ -23,13 +23,12 @@ from pynicotine.utils import encode_path
 
 returncode = {
     "break": 0,  # don't give other plugins the event, do let n+ process it
-    "zap": 1,    # don't give other plugins the event, don't let n+ process it
-    "pass": 2    # do give other plugins the event, do let n+ process it
-}                # returning nothing is the same as 'pass'
+    "zap": 1,  # don't give other plugins the event, don't let n+ process it
+    "pass": 2,  # do give other plugins the event, do let n+ process it
+}  # returning nothing is the same as 'pass'
 
 
 class BasePlugin:
-
     # Attributes that can be modified, see examples in the pynicotine/plugins/ folder
     __publiccommands__ = []
     __privatecommands__ = []
@@ -39,11 +38,11 @@ class BasePlugin:
 
     # Attributes that are assigned when the plugin loads, do not modify these
     internal_name = None  # Technical plugin name based on plugin folder name
-    human_name = None     # Friendly plugin name specified in the PLUGININFO file
-    path = None           # Folder path where plugin files are stored
-    parent = None         # Reference to PluginHandler
-    config = None         # Reference to global Config handler
-    core = None           # Reference to Core
+    human_name = None  # Friendly plugin name specified in the PLUGININFO file
+    path = None  # Folder path where plugin files are stored
+    parent = None  # Reference to PluginHandler
+    config = None  # Reference to global Config handler
+    core = None  # Reference to Core
 
     def __init__(self):
         # The plugin class is initializing, plugin settings are not available yet
@@ -358,11 +357,17 @@ class ResponseThrottle:
 
         elif [nick, request] == [last_nick, last_request]:
             if (current_time - last_time) < 12 * seconds_limit_min:
-                willing_to_respond, reason = False, "Too soon for same nick to request same resource in room"
+                willing_to_respond, reason = (
+                    False,
+                    "Too soon for same nick to request same resource in room",
+                )
 
         elif request == last_request:
             if (current_time - last_time) < 3 * seconds_limit_min:
-                willing_to_respond, reason = False, "Too soon for different nick to request same resource in room"
+                willing_to_respond, reason = (
+                    False,
+                    "Too soon for different nick to request same resource in room",
+                )
 
         else:
             recent_responses = 0
@@ -372,21 +377,29 @@ class ResponseThrottle:
                     recent_responses += 1
 
                     if responded_room == room:
-                        willing_to_respond, reason = False, "Responded in specified room too recently"
+                        willing_to_respond, reason = (
+                            False,
+                            "Responded in specified room too recently",
+                        )
                         break
 
             if recent_responses > 3:
                 willing_to_respond, reason = False, "Responded in multiple rooms enough"
 
         if self.logging and not willing_to_respond:
-            log.add_debug("%s plugin request rejected - room '%s', nick '%s' - %s",
-                          (self.plugin_name, room, nick, reason))
+            log.add_debug(
+                "%s plugin request rejected - room '%s', nick '%s' - %s",
+                (self.plugin_name, room, nick, reason),
+            )
 
         return willing_to_respond
 
     def responded(self):
         self.plugin_usage[self.room] = {
-            "last_time": time.monotonic(), "last_request": self.request, "last_nick": self.nick}
+            "last_time": time.monotonic(),
+            "last_request": self.request,
+            "last_nick": self.nick,
+        }
 
 
 class PluginInstallError(Exception):
@@ -394,19 +407,22 @@ class PluginInstallError(Exception):
 
 
 class PluginHandler:
-    __slots__ = ("plugin_folders", "loaded_plugins", "command_source", "commands",
-                 "internal_plugin_folder", "user_plugin_folder", "_load_now_playing_sender")
+    __slots__ = (
+        "plugin_folders",
+        "loaded_plugins",
+        "command_source",
+        "commands",
+        "internal_plugin_folder",
+        "user_plugin_folder",
+        "_load_now_playing_sender",
+    )
 
     def __init__(self, isolated_mode=False):
 
         self.plugin_folders = []
         self.loaded_plugins = {}
         self.command_source = None
-        self.commands = {
-            "chatroom": {},
-            "private_chat": {},
-            "cli": {}
-        }
+        self.commands = {"chatroom": {}, "private_chat": {}, "cli": {}}
         self._load_now_playing_sender = (
             not isolated_mode
             and sys.platform not in {"win32", "darwin"}
@@ -425,7 +441,7 @@ class PluginHandler:
         for event_name, callback in (
             ("cli-command", self._cli_command),
             ("start", self._start),
-            ("quit", self._quit)
+            ("quit", self._quit),
         ):
             events.connect(event_name, callback)
 
@@ -442,7 +458,7 @@ class PluginHandler:
             return
 
         to_enable = config.sections["plugins"]["enabled"]
-        log.add_debug("Enabled plugins: %s", ', '.join(to_enable))
+        log.add_debug("Enabled plugins: %s", ", ".join(to_enable))
 
         for plugin in to_enable:
             self.enable_plugin(plugin)
@@ -499,16 +515,17 @@ class PluginHandler:
                     raise PluginInstallError(_("No plugin found in zip file"))
 
                 if self.is_internal_plugin(plugin_name):
-                    raise PluginInstallError(_("Plugin name %(name)s conflicts with built-in plugin") % {
-                        "name": plugin_name
-                    })
+                    raise PluginInstallError(
+                        _("Plugin name %(name)s conflicts with built-in plugin")
+                        % {"name": plugin_name}
+                    )
 
                 for info in zip_file.infolist():
                     if plugin_folder_path:
                         if not info.filename.startswith(plugin_folder_path + "/"):
                             continue
 
-                        info.filename = info.filename[len(plugin_folder_path + "/"):]
+                        info.filename = info.filename[len(plugin_folder_path + "/") :]
 
                     info.filename = "/".join((plugin_name, info.filename))
                     zip_file.extract(info, self.user_plugin_folder)
@@ -517,10 +534,10 @@ class PluginHandler:
                 log.add(_("Installed plugin %(name)s"), {"name": plugin_human_name})
 
         except Exception as error:
-            log.add(_("Failed to install plugin %(name)s: %(error)s"), {
-                "name": os.path.basename(file_path),
-                "error": error
-            })
+            log.add(
+                _("Failed to install plugin %(name)s: %(error)s"),
+                {"name": os.path.basename(file_path), "error": error},
+            )
 
         if self.is_plugin_loaded(plugin_name):
             self.reload_plugin(plugin_name)
@@ -542,10 +559,10 @@ class PluginHandler:
                 shutil.rmtree(encode_path(plugin_path))
 
         except Exception as error:
-            log.add(_("Failed to uninstall plugin %(name)s: %(error)s"), {
-                "name": plugin_human_name,
-                "error": error
-            })
+            log.add(
+                _("Failed to uninstall plugin %(name)s: %(error)s"),
+                {"name": plugin_human_name, "error": error},
+            )
             return False
 
         if plugin_name in config.sections["plugins"]:
@@ -610,6 +627,7 @@ class PluginHandler:
         try:
             # Import builtin plugin
             from importlib import import_module
+
             plugin = import_module(f"pynicotine.plugins.{plugin_name}")
 
         except Exception:
@@ -622,7 +640,10 @@ class PluginHandler:
             sys.path.append(plugin_path)
 
             import importlib.util
-            spec = importlib.util.spec_from_file_location(plugin_name, os.path.join(plugin_path, "__init__.py"))
+
+            spec = importlib.util.spec_from_file_location(
+                plugin_name, os.path.join(plugin_path, "__init__.py")
+            )
             plugin = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(plugin)
 
@@ -642,10 +663,14 @@ class PluginHandler:
         self.load_plugin_settings(instance)
 
         if hasattr(plugin, "enable"):
-            instance.log("top-level enable() function is obsolete, please use BasePlugin.__init__() instead")
+            instance.log(
+                "top-level enable() function is obsolete, please use BasePlugin.__init__() instead"
+            )
 
         if hasattr(plugin, "disable"):
-            instance.log("top-level disable() function is obsolete, please use BasePlugin.disable() instead")
+            instance.log(
+                "top-level disable() function is obsolete, please use BasePlugin.disable() instead"
+            )
 
         if hasattr(instance, "LoadNotification"):
             instance.log("LoadNotification() is obsolete, please use init()")
@@ -657,10 +682,13 @@ class PluginHandler:
         # Our config file doesn't play nicely with some characters
         if "=" in plugin_name:
             log.add(
-                _("Cannot enable plugin %(name)s: %(error)s"), {
+                _("Cannot enable plugin %(name)s: %(error)s"),
+                {
                     "name": plugin_name,
-                    "error": _("Plugin folder name contains invalid character '%(char)s'") % {"char": "="}
-                })
+                    "error": _("Plugin folder name contains invalid character '%(char)s'")
+                    % {"char": "="},
+                },
+            )
             return
 
         if self.is_plugin_loaded(plugin_name):
@@ -696,8 +724,14 @@ class PluginHandler:
                         continue
 
                     if command in command_list:
-                        log.add(_("Conflicting %(interface)s command in plugin %(name)s: %(command)s"),
-                                {"interface": command_interface, "name": plugin.human_name, "command": f"/{command}"})
+                        log.add(
+                            _("Conflicting %(interface)s command in plugin %(name)s: %(command)s"),
+                            {
+                                "interface": command_interface,
+                                "name": plugin.human_name,
+                                "command": f"/{command}",
+                            },
+                        )
                         continue
 
                     command_list[command] = data
@@ -705,15 +739,17 @@ class PluginHandler:
             # Legacy commands
             for command_interface, attribute_name, plugin_commands in (
                 ("chatroom", "__publiccommands__", plugin.__publiccommands__),
-                ("private_chat", "__privatecommands__", plugin.__privatecommands__)
+                ("private_chat", "__privatecommands__", plugin.__privatecommands__),
             ):
                 interface_commands = self.commands.get(command_interface)
 
                 for command, _func in plugin_commands:
                     if command not in interface_commands:
                         interface_commands[command] = None
-                        plugin.log(f"/{command}: {attribute_name} is deprecated, please use the new "
-                                   f"command system. See pynicotine/plugins/ in the Git repository for examples.")
+                        plugin.log(
+                            f"/{command}: {attribute_name} is deprecated, please use the new "
+                            f"command system. See pynicotine/plugins/ in the Git repository for examples."
+                        )
 
             self.update_completions(plugin)
 
@@ -724,8 +760,11 @@ class PluginHandler:
 
         except Exception:
             from traceback import format_exc
-            log.add(_("Failed to load plugin %(name)s") + "\n%(trace)s",
-                    {"name": plugin_name, "trace": format_exc()})
+
+            log.add(
+                _("Failed to load plugin %(name)s") + "\n%(trace)s",
+                {"name": plugin_name, "trace": format_exc()},
+            )
 
     def disable_plugin(self, plugin_name, is_permanent=True):
 
@@ -754,7 +793,7 @@ class PluginHandler:
             # Legacy commands
             for command_interface, plugin_commands in (
                 ("chatroom", plugin.__publiccommands__),
-                ("private_chat", plugin.__privatecommands__)
+                ("private_chat", plugin.__privatecommands__),
             ):
                 interface_commands = self.commands.get(command_interface)
 
@@ -768,8 +807,11 @@ class PluginHandler:
 
         except Exception:
             from traceback import format_exc
-            log.add(_("Failed to unload plugin %(name)s") + "\n%(trace)s",
-                    {"name": plugin_name, "trace": format_exc()})
+
+            log.add(
+                _("Failed to unload plugin %(name)s") + "\n%(trace)s",
+                {"name": plugin_name, "trace": format_exc()},
+            )
 
         finally:
             if not plugin_path:
@@ -792,7 +834,10 @@ class PluginHandler:
             # Remove any event callbacks registered by the plugin
             for callbacks in events._callbacks.values():  # pylint: disable=protected-access
                 for function in callbacks[:]:
-                    if function.__module__ is not None and function.__module__.split(".", 1)[0] == plugin_name:
+                    if (
+                        function.__module__ is not None
+                        and function.__module__.split(".", 1)[0] == plugin_name
+                    ):
                         callbacks.remove(function)
 
             # Remove any event callbacks scheduled by the plugin
@@ -802,7 +847,10 @@ class PluginHandler:
                 if function is None:
                     continue
 
-                if function.__module__ is not None and function.__module__.split(".", 1)[0] == plugin_name:
+                if (
+                    function.__module__ is not None
+                    and function.__module__.split(".", 1)[0] == plugin_name
+                ):
                     events.cancel_scheduled(event_id)
 
             del self.loaded_plugins[plugin_name]
@@ -830,9 +878,8 @@ class PluginHandler:
         if not config.sections["plugins"]["enable"]:
             return False
 
-        return (
-            plugin_name in config.sections["plugins"]["enabled"]
-            and not self.is_plugin_loaded(plugin_name)
+        return plugin_name in config.sections["plugins"]["enabled"] and not self.is_plugin_loaded(
+            plugin_name
         )
 
     def get_plugin_metasettings(self, plugin_name):
@@ -890,12 +937,15 @@ class PluginHandler:
 
         from traceback import format_tb
 
-        log.add(_("Plugin %(name)s failed with error %(errortype)s: %(error)s") + "\n%(trace)s", {
-            "name": plugin_name,
-            "errortype": type(error),
-            "error": error,
-            "trace": "".join(format_tb(error.__traceback__))
-        })
+        log.add(
+            _("Plugin %(name)s failed with error %(errortype)s: %(error)s") + "\n%(trace)s",
+            {
+                "name": plugin_name,
+                "errortype": type(error),
+                "error": error,
+                "trace": "".join(format_tb(error.__traceback__)),
+            },
+        )
 
     def load_plugin_settings(self, plugin):
 
@@ -908,8 +958,10 @@ class PluginHandler:
 
         for key in previous_settings:
             if key not in plugin.settings:
-                log.add_debug("Stored setting '%s' is no longer present in the '%s' plugin",
-                              (key, plugin_name))
+                log.add_debug(
+                    "Stored setting '%s' is no longer present in the '%s' plugin",
+                    (key, plugin_name),
+                )
                 continue
 
             plugin.settings[key] = previous_settings[key]
@@ -969,12 +1021,14 @@ class PluginHandler:
                 description = data.get("description", description)
                 group = data.get("group", group)
 
-            if (search_query
-                    and search_query not in group.lower()
-                    and search_query not in command.lower()
-                    and not any(search_query in alias for alias in aliases)
-                    and not any(search_query in parameter for parameter in parameters)
-                    and search_query not in description.lower()):
+            if (
+                search_query
+                and search_query not in group.lower()
+                and search_query not in command.lower()
+                and not any(search_query in alias for alias in aliases)
+                and not any(search_query in parameter for parameter in parameters)
+                and search_query not in description.lower()
+            ):
                 continue
 
             command_groups[group].append((command, aliases, parameters, description))
@@ -1027,7 +1081,9 @@ class PluginHandler:
 
                     command_found = True
                     rejection_message = None
-                    parameters = data.get(f"parameters_{command_interface}", data.get("parameters", []))
+                    parameters = data.get(
+                        f"parameters_{command_interface}", data.get("parameters", [])
+                    )
                     args_split = args.split()
                     num_args = len(args_split)
                     num_required_args = 0
@@ -1046,15 +1102,17 @@ class PluginHandler:
                         choices = parameter[1:-1].split("|")
 
                         if args_split[i] not in choices:
-                            rejection_message = _("Invalid argument, possible choices: %s") % " | ".join(choices)
+                            rejection_message = _(
+                                "Invalid argument, possible choices: %s"
+                            ) % " | ".join(choices)
                             break
 
                     if rejection_message:
                         plugin.output(rejection_message)
-                        plugin.output(_("Usage: %(command)s %(parameters)s") % {
-                            "command": f"/{command}",
-                            "parameters": " ".join(parameters)
-                        })
+                        plugin.output(
+                            _("Usage: %(command)s %(parameters)s")
+                            % {"command": f"/{command}", "parameters": " ".join(parameters)}
+                        )
                         break
 
                     callback = data.get(f"callback_{command_interface}", data.get("callback"))
@@ -1090,10 +1148,10 @@ class PluginHandler:
                 break
 
         if plugin:
-            plugin.output(_("Unknown command: %(command)s. Type %(help_command)s to list available commands.") % {
-                "command": f"/{command}",
-                "help_command": "/help"
-            })
+            plugin.output(
+                _("Unknown command: %(command)s. Type %(help_command)s to list available commands.")
+                % {"command": f"/{command}", "help_command": "/help"}
+            )
 
         self.command_source = None
         return is_successful
@@ -1131,7 +1189,9 @@ class PluginHandler:
             if return_value == returncode["pass"]:
                 continue
 
-            log.add_debug("Plugin %s returned something weird, '%s', ignoring", (module, return_value))
+            log.add_debug(
+                "Plugin %s returned something weird, '%s', ignoring", (module, return_value)
+            )
 
         return args
 
@@ -1192,10 +1252,13 @@ class PluginHandler:
         self._trigger_event("user_resolve_notification", (user, ip_address, port, country))
 
     def server_connect_notification(self):
-        self._trigger_event("server_connect_notification", (),)
+        self._trigger_event(
+            "server_connect_notification",
+            (),
+        )
 
     def server_disconnect_notification(self, userchoice):
-        self._trigger_event("server_disconnect_notification", (userchoice, ))
+        self._trigger_event("server_disconnect_notification", (userchoice,))
 
     def join_chatroom_notification(self, room):
         self._trigger_event("join_chatroom_notification", (room,))
@@ -1204,10 +1267,22 @@ class PluginHandler:
         self._trigger_event("leave_chatroom_notification", (room,))
 
     def user_join_chatroom_notification(self, room, user):
-        self._trigger_event("user_join_chatroom_notification", (room, user,))
+        self._trigger_event(
+            "user_join_chatroom_notification",
+            (
+                room,
+                user,
+            ),
+        )
 
     def user_leave_chatroom_notification(self, room, user):
-        self._trigger_event("user_leave_chatroom_notification", (room, user,))
+        self._trigger_event(
+            "user_leave_chatroom_notification",
+            (
+                room,
+                user,
+            ),
+        )
 
     def private_room_membership_granted_notification(self, room):
         self._trigger_event("private_room_membership_granted_notification", (room,))
@@ -1216,10 +1291,22 @@ class PluginHandler:
         self._trigger_event("private_room_membership_revoked_notification", (room,))
 
     def private_room_member_added_notification(self, room, user):
-        self._trigger_event("private_room_member_added_notification", (room, user,))
+        self._trigger_event(
+            "private_room_member_added_notification",
+            (
+                room,
+                user,
+            ),
+        )
 
     def private_room_member_removed_notification(self, room, user):
-        self._trigger_event("private_room_member_removed_notification", (room, user,))
+        self._trigger_event(
+            "private_room_member_removed_notification",
+            (
+                room,
+                user,
+            ),
+        )
 
     def private_room_operatorship_granted_notification(self, room):
         self._trigger_event("private_room_operatorship_granted_notification", (room,))
@@ -1228,10 +1315,22 @@ class PluginHandler:
         self._trigger_event("private_room_operatorship_revoked_notification", (room,))
 
     def private_room_operator_added_notification(self, room, user):
-        self._trigger_event("private_room_operator_added_notification", (room, user,))
+        self._trigger_event(
+            "private_room_operator_added_notification",
+            (
+                room,
+                user,
+            ),
+        )
 
     def private_room_operator_removed_notification(self, room, user):
-        self._trigger_event("private_room_operator_removed_notification", (room, user,))
+        self._trigger_event(
+            "private_room_operator_removed_notification",
+            (
+                room,
+                user,
+            ),
+        )
 
     def user_stats_notification(self, user, stats):
         self._trigger_event("user_stats_notification", (user, stats))
@@ -1255,4 +1354,7 @@ class PluginHandler:
         self._trigger_event("download_finished_notification", (user, virtual_path, real_path))
 
     def shutdown_notification(self):
-        self._trigger_event("shutdown_notification", (),)
+        self._trigger_event(
+            "shutdown_notification",
+            (),
+        )

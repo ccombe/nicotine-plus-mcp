@@ -6,29 +6,15 @@ from pynicotine.pluginsystem import BasePlugin
 
 
 class Plugin(BasePlugin):
-
     def __init__(self, *args, **kwargs):
 
         super().__init__(*args, **kwargs)
 
-        self.settings = {
-            "watch_all_rooms": True,
-            "prioritize_buddies": False,
-            "rooms": []
-        }
+        self.settings = {"watch_all_rooms": True, "prioritize_buddies": False, "rooms": []}
         self.metasettings = {
-            "watch_all_rooms": {
-                "description": "Watch every joined private room",
-                "type": "bool"
-            },
-            "prioritize_buddies": {
-                "description": "Give buddies priority status",
-                "type": "bool"
-            },
-            "rooms": {
-                "description": "Watched private rooms:",
-                "type": "list string"
-            }
+            "watch_all_rooms": {"description": "Watch every joined private room", "type": "bool"},
+            "prioritize_buddies": {"description": "Give buddies priority status", "type": "bool"},
+            "rooms": {"description": "Watched private rooms:", "type": "list string"},
         }
 
     def private_room_member_added_notification(self, room, user):

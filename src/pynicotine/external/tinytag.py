@@ -46,19 +46,14 @@ if TYPE_CHECKING:
     from typing import Any, BinaryIO, Dict, List, Tuple, Union
 
     _StringListDict = Dict[str, List[str]]
-    _ImageListDict = Dict[str, List['Image']]
-    _AtomParser = Callable[
-        [bytes],
-        Iterator[
-            Tuple[str, Union[str, float, List[str], 'Image']]
-        ]
-    ]
-    _AtomTreeDict = Dict[bytes, Union['_AtomTreeDict', _AtomParser]]
+    _ImageListDict = Dict[str, List["Image"]]
+    _AtomParser = Callable[[bytes], Iterator[Tuple[str, Union[str, float, List[str], "Image"]]]]
+    _AtomTreeDict = Dict[bytes, Union["_AtomTreeDict", _AtomParser]]
 else:
     _StringListDict = _ImageListDict = dict
 
 # some of the parsers can print debug info
-_DEBUG = bool(environ.get('TINYTAG_DEBUG'))
+_DEBUG = bool(environ.get("TINYTAG_DEBUG"))
 
 
 class TinyTagException(Exception):
@@ -77,14 +72,32 @@ class TinyTag:
     """A class containing audio file properties and metadata fields."""
 
     SUPPORTED_FILE_EXTENSIONS = (
-        '.mp1', '.mp2', '.mp3',
-        '.oga', '.ogv', '.ogg', '.opus', '.spx',
-        '.wav', '.flac',
-        '.wma', '.wmv', '.asf',
-        '.m4b', '.m4a', '.m4r', '.m4v', '.mp4', '.aax', '.aaxc',
-        '.aiff', '.aifc', '.aif', '.afc'
+        ".mp1",
+        ".mp2",
+        ".mp3",
+        ".oga",
+        ".ogv",
+        ".ogg",
+        ".opus",
+        ".spx",
+        ".wav",
+        ".flac",
+        ".wma",
+        ".wmv",
+        ".asf",
+        ".m4b",
+        ".m4a",
+        ".m4r",
+        ".m4v",
+        ".mp4",
+        ".aax",
+        ".aaxc",
+        ".aiff",
+        ".aifc",
+        ".aif",
+        ".afc",
     )
-    _OTHER_PREFIX = 'other.'
+    _OTHER_PREFIX = "other."
     _file_extension_mapping: dict[tuple[str, ...], type[TinyTag]] | None = None
 
     def __init__(self) -> None:
@@ -126,15 +139,17 @@ class TinyTag:
         self.__dict__: dict[str, str | float | Images | OtherFields | None]
 
     @classmethod
-    def get(cls,
-            filename: bytes | str | PathLike[Any] | None = None,
-            file_obj: BinaryIO | None = None,
-            tags: bool = True,
-            duration: bool = True,
-            image: bool = False,
-            encoding: str | None = None,
-            ignore_errors: bool | None = None,
-            check_magic_bytes: bool = True) -> TinyTag:
+    def get(
+        cls,
+        filename: bytes | str | PathLike[Any] | None = None,
+        file_obj: BinaryIO | None = None,
+        tags: bool = True,
+        duration: bool = True,
+        image: bool = False,
+        encoding: str | None = None,
+        ignore_errors: bool | None = None,
+        check_magic_bytes: bool = True,
+    ) -> TinyTag:
         """Return a tag object for an audio file."""
         should_close_file = file_obj is None
         parser_class = None
@@ -146,15 +161,18 @@ class TinyTag:
                 parser_class = cls._get_parser_class(filename_str)
             if should_close_file:
                 # pylint: disable=consider-using-with
-                file_obj = open(filename, 'rb')
+                file_obj = open(filename, "rb")
         if file_obj is None:
-            raise ValueError(
-                'Either filename or file_obj argument is required')
+            raise ValueError("Either filename or file_obj argument is required")
         if ignore_errors is not None:
             # pylint: disable=import-outside-toplevel
             from warnings import warn
-            warn('ignore_errors argument is obsolete, and will be removed in '
-                 'the future', DeprecationWarning, stacklevel=2)
+
+            warn(
+                "ignore_errors argument is obsolete, and will be removed in the future",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         try:
             if parser_class is None:  # check_magic_bytes is True
                 # Raises UnsupportedFormatError
@@ -188,12 +206,19 @@ class TinyTag:
         """Return a flat dictionary representation of available
         metadata."""
         audio_property_keys = {
-            'filename', 'filesize', 'mime_type', 'duration', 'channels',
-            'bitrate', 'bitdepth', 'samplerate', 'is_lossless'
+            "filename",
+            "filesize",
+            "mime_type",
+            "duration",
+            "channels",
+            "bitrate",
+            "bitdepth",
+            "samplerate",
+            "is_lossless",
         }
         fields: dict[str, str | float | list[str]] = {}
         for key, value in self.__dict__.items():
-            if key.startswith('_'):
+            if key.startswith("_"):
                 continue
             if isinstance(value, Images):
                 continue
@@ -217,13 +242,12 @@ class TinyTag:
     def _get_parser_for_filename(cls, filename: str) -> type[TinyTag] | None:
         if cls._file_extension_mapping is None:
             cls._file_extension_mapping = {
-                ('.mp1', '.mp2', '.mp3', '.flac'): _ID3,
-                ('.oga', '.ogv', '.ogg', '.opus', '.spx'): _Ogg,
-                ('.wav',): _Wave,
-                ('.wma', '.wmv', '.asf'): _ASF,
-                ('.m4b', '.m4a', '.m4r', '.m4v', '.mp4',
-                 '.aax', '.aaxc'): _MP4,
-                ('.aiff', '.aifc', '.aif', '.afc'): _Aiff,
+                (".mp1", ".mp2", ".mp3", ".flac"): _ID3,
+                (".oga", ".ogv", ".ogg", ".opus", ".spx"): _Ogg,
+                (".wav",): _Wave,
+                (".wma", ".wmv", ".asf"): _ASF,
+                (".m4b", ".m4a", ".m4r", ".m4v", ".mp4", ".aax", ".aaxc"): _MP4,
+                (".aiff", ".aifc", ".aif", ".afc"): _Aiff,
             }
         filename = filename.lower()
         for ext, tagclass in cls._file_extension_mapping.items():
@@ -232,16 +256,12 @@ class TinyTag:
         return None
 
     @classmethod
-    def _get_parser_for_file_handle(
-        cls,
-        filehandle: BinaryIO
-    ) -> type[TinyTag] | None:
+    def _get_parser_for_file_handle(cls, filehandle: BinaryIO) -> type[TinyTag] | None:
         # https://en.wikipedia.org/wiki/List_of_file_signatures
         header = filehandle.read(30)
-        if header.startswith(b'ID3'):
+        if header.startswith(b"ID3"):
             return _ID3
-        if (len(header) >= 2
-                and header[0] == 0xFF and (header[1] & 0xE0) == 0xE0):
+        if len(header) >= 2 and header[0] == 0xFF and (header[1] & 0xE0) == 0xE0:
             footer = None
             try:
                 filehandle.seek(-_ID3._ID3V1_TAG_SIZE, SEEK_END)
@@ -249,31 +269,28 @@ class TinyTag:
             except OSError:
                 # File smaller than ID3v1 tag size
                 pass
-            if footer == b'TAG':
+            if footer == b"TAG":
                 return _ID3
             return _MPEG
-        if header.startswith(b'fLaC'):
+        if header.startswith(b"fLaC"):
             return _Flac
-        if header.startswith(b'ftyp', 4):
+        if header.startswith(b"ftyp", 4):
             return _MP4
-        if header.startswith(b'OggS'):
+        if header.startswith(b"OggS"):
             return _Ogg
-        if header.startswith(b'RIFF') and header.startswith(b'WAVE', 8):
+        if header.startswith(b"RIFF") and header.startswith(b"WAVE", 8):
             return _Wave
         if header.startswith(
-            b'\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C'
-        ) and header.startswith(b'\x02', 29):
+            b"\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c"
+        ) and header.startswith(b"\x02", 29):
             return _ASF
-        if (header.startswith(b'FORM')
-                and header.startswith((b'AIFF', b'AIFC'), 8)):
+        if header.startswith(b"FORM") and header.startswith((b"AIFF", b"AIFC"), 8):
             return _Aiff
         return None
 
     @classmethod
     def _get_parser_class(
-        cls,
-        filename: str | None = None,
-        filehandle: BinaryIO | None = None
+        cls, filename: str | None = None, filehandle: BinaryIO | None = None
     ) -> type[TinyTag]:
         if cls != TinyTag:
             return cls
@@ -286,8 +303,7 @@ class TinyTag:
             parser_class = cls._get_parser_for_file_handle(filehandle)
             if parser_class is not None:
                 return parser_class
-        raise UnsupportedFormatError(
-            'No tag reader found to support file type')
+        raise UnsupportedFormatError("No tag reader found to support file type")
 
     def _load(self, tags: bool, duration: bool, image: bool = False) -> None:
         self._parse_tags = tags
@@ -310,13 +326,13 @@ class TinyTag:
             self._set_other_field(fieldname, str(value))
             return
         if fieldname.startswith(self._OTHER_PREFIX):
-            fieldname = fieldname[len(self._OTHER_PREFIX):]
+            fieldname = fieldname[len(self._OTHER_PREFIX) :]
             if fieldname in self.__dict__:
-                fieldname = '_' + fieldname
+                fieldname = "_" + fieldname
             self._set_other_field(fieldname, str(value))
             return
         if _DEBUG:
-            print(f'Setting field {fieldname} to {value!r}')
+            print(f"Setting field {fieldname} to {value!r}")
         self.__dict__[fieldname] = value
 
     def _set_other_field(self, fieldname: str, value: str) -> None:
@@ -327,7 +343,7 @@ class TinyTag:
         if value in self.other[fieldname]:
             return
         if _DEBUG:
-            print(f'Adding value {value!r} to field {fieldname}')
+            print(f"Adding value {value!r} to field {fieldname}")
         self.other[fieldname].append(value)
 
     def _parse(self, fh: BinaryIO) -> None:
@@ -335,9 +351,9 @@ class TinyTag:
 
     def _update(self, other: TinyTag) -> None:
         # update the values of this tag with the values from another tag
-        ignored_keys = {'filename', 'filesize', 'mime_type'}
+        ignored_keys = {"filename", "filesize", "mime_type"}
         for key, value in other.__dict__.items():
-            if key.startswith('_') or key in ignored_keys:
+            if key.startswith("_") or key in ignored_keys:
                 continue
             if isinstance(value, OtherFields):
                 for other_key, other_values in other.other.items():
@@ -351,18 +367,22 @@ class TinyTag:
     @staticmethod
     def _unpad(s: str) -> str:
         # certain strings *may* be terminated with a zero byte at the end
-        return s.rstrip('\x00')
+        return s.rstrip("\x00")
 
     @staticmethod
     def _unpad_bytes(s: bytes) -> bytes:
-        return s.rstrip(b'\x00')
+        return s.rstrip(b"\x00")
 
     def get_image(self) -> bytes | None:
         """Deprecated, use 'images.any' instead."""
         from warnings import warn  # pylint: disable=import-outside-toplevel
-        warn('get_image() is deprecated, and will be removed in the future. '
-             "Use 'images.any' instead.",
-             DeprecationWarning, stacklevel=2)
+
+        warn(
+            "get_image() is deprecated, and will be removed in the future. "
+            "Use 'images.any' instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         image = self.images.any
         return image.data if image is not None else None
 
@@ -370,24 +390,32 @@ class TinyTag:
     def audio_offset(self) -> None:  # pylint: disable=useless-return
         """Obsolete."""
         from warnings import warn  # pylint: disable=import-outside-toplevel
-        warn("'audio_offset' attribute is obsolete, and will be "
-             'removed in the future',
-             DeprecationWarning, stacklevel=2)
+
+        warn(
+            "'audio_offset' attribute is obsolete, and will be removed in the future",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return None
 
     @property
     def extra(self) -> dict[str, str]:
         """Obsolete, use 'other' instead."""
         from warnings import warn  # pylint: disable=import-outside-toplevel
-        warn("'extra' attribute is obsolete, and will be "
-             "removed in the future. Use 'other' instead.",
-             DeprecationWarning, stacklevel=2)
+
+        warn(
+            "'extra' attribute is obsolete, and will be "
+            "removed in the future. Use 'other' instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return {}
 
 
 class Images:
     """A class containing images embedded in an audio file."""
-    _OTHER_PREFIX = 'other.'
+
+    _OTHER_PREFIX = "other."
 
     def __init__(self) -> None:
         self.front_cover: Image | None = None
@@ -434,18 +462,18 @@ class Images:
             self._set_other_field(fieldname, value)
             return
         if fieldname.startswith(self._OTHER_PREFIX):
-            fieldname = fieldname[len(self._OTHER_PREFIX):]
+            fieldname = fieldname[len(self._OTHER_PREFIX) :]
             self._set_other_field(fieldname, value)
             return
         if _DEBUG:
-            print(f'Setting image field {fieldname}')
+            print(f"Setting image field {fieldname}")
         self.__dict__[fieldname] = value
 
     def _set_other_field(self, fieldname: str, value: Image) -> None:
         if fieldname not in self.other:
             self.other[fieldname] = []
         if _DEBUG:
-            print(f'Adding image to field {fieldname}')
+            print(f"Adding image to field {fieldname}")
         self.other[fieldname].append(value)
 
     def _update(self, other: Images) -> None:
@@ -461,12 +489,15 @@ class Images:
 
 class Image:
     """A class representing an image embedded in an audio file."""
-    def __init__(self,
-                 name: str,
-                 size: int,
-                 data: bytes,
-                 mime_type: str | None = None,
-                 description: str | None = None) -> None:
+
+    def __init__(
+        self,
+        name: str,
+        size: int,
+        data: bytes,
+        mime_type: str | None = None,
+        description: str | None = None,
+    ) -> None:
         self.name = name
         self.size = size
         self.data = data
@@ -477,9 +508,9 @@ class Image:
         variables = vars(self).copy()
         data = variables.get("data")
         if data is not None:
-            variables["data"] = (data[:45] + b'..') if len(data) > 45 else data
-        data_str = ', '.join(f'{k}={v!r}' for k, v in variables.items())
-        return f'{type(self).__name__}({data_str})'
+            variables["data"] = (data[:45] + b"..") if len(data) > 45 else data
+        data_str = ", ".join(f"{k}={v!r}" for k, v in variables.items())
+        return f"{type(self).__name__}({data_str})"
 
 
 class OtherFields(_StringListDict):
@@ -498,41 +529,31 @@ class _MP4(TinyTag):
     """
 
     _CUSTOM_FIELD_NAME_MAPPING = {
-        'artists': 'artist',
-        'conductor': 'other.conductor',
-        'discsubtitle': 'other.set_subtitle',
-        'initialkey': 'other.initial_key',
-        'isrc': 'other.isrc',
-        'language': 'other.language',
-        'lyricist': 'other.lyricist',
-        'media': 'other.media',
-        'website': 'other.url',
-        'license': 'other.license',
-        'barcode': 'other.barcode',
-        'catalognumber': 'other.catalog_number',
+        "artists": "artist",
+        "conductor": "other.conductor",
+        "discsubtitle": "other.set_subtitle",
+        "initialkey": "other.initial_key",
+        "isrc": "other.isrc",
+        "language": "other.language",
+        "lyricist": "other.lyricist",
+        "media": "other.media",
+        "website": "other.url",
+        "license": "other.license",
+        "barcode": "other.barcode",
+        "catalognumber": "other.catalog_number",
     }
-    _IMAGE_MIME_TYPES = {
-        12: 'image/gif',
-        13: 'image/jpeg',
-        14: 'image/png',
-        27: 'image/bmp'
-    }
-    _UNPACK_FORMATS = {
-        1: '>b',
-        2: '>h',
-        4: '>i',
-        8: '>q'
-    }
+    _IMAGE_MIME_TYPES = {12: "image/gif", 13: "image/jpeg", 14: "image/png", 27: "image/bmp"}
+    _UNPACK_FORMATS = {1: ">b", 2: ">h", 4: ">i", 8: ">q"}
     _LOSSLESS_CODECS = {
-        'mp4a.40.35',  # DST
-        'mp4a.40.36',  # ALS
-        'mp4a.40.37',  # SLS
-        'mp4a.40.38',  # SLS non-core
+        "mp4a.40.35",  # DST
+        "mp4a.40.36",  # ALS
+        "mp4a.40.37",  # SLS
+        "mp4a.40.38",  # SLS non-core
     }
-    _VERSIONED_ATOMS = {b'meta', b'stsd'}  # those have an extra 4 byte header
-    _FLAGGED_ATOMS = {b'stsd'}  # these also have an extra 4 byte header
-    _ILST_PATH = [b'ftyp', b'moov', b'udta', b'meta', b'ilst']
-    _COVR_PATH = [b'ftyp', b'moov', b'udta', b'meta', b'ilst', b'covr']
+    _VERSIONED_ATOMS = {b"meta", b"stsd"}  # those have an extra 4 byte header
+    _FLAGGED_ATOMS = {b"stsd"}  # these also have an extra 4 byte header
+    _ILST_PATH = [b"ftyp", b"moov", b"udta", b"meta", b"ilst"]
+    _COVR_PATH = [b"ftyp", b"moov", b"udta", b"meta", b"ilst", b"covr"]
 
     _audio_data_tree: _AtomTreeDict | None = None
     _meta_data_tree: _AtomTreeDict | None = None
@@ -559,12 +580,17 @@ class _MP4(TinyTag):
         if cls._audio_data_tree is None:
             # https://developer.apple.com/library/mac/documentation/QuickTime/QTFF/QTFFChap3/qtff3.html
             cls._audio_data_tree = {
-                b'moov': {
-                    b'mvhd': _MP4._parse_mvhd,
-                    b'trak': {b'mdia': {b"minf": {b"stbl": {b"stsd": {
-                        b'mp4a': _MP4._parse_mp4a,
-                        b'alac': _MP4._parse_alac
-                    }}}}}
+                b"moov": {
+                    b"mvhd": _MP4._parse_mvhd,
+                    b"trak": {
+                        b"mdia": {
+                            b"minf": {
+                                b"stbl": {
+                                    b"stsd": {b"mp4a": _MP4._parse_mp4a, b"alac": _MP4._parse_alac}
+                                }
+                            }
+                        }
+                    },
                 }
             }
         return cls._audio_data_tree
@@ -572,43 +598,48 @@ class _MP4(TinyTag):
     @classmethod
     def _build_meta_data_tree(cls) -> _AtomTreeDict:
         if cls._meta_data_tree is None:
-            cls._meta_data_tree = {b'moov': {b'udta': {b'meta': {b'ilst': {
-                # http://atomicparsley.sourceforge.net/mpeg-4files.html
-                # https://metacpan.org/dist/Image-ExifTool/source/lib/Image/ExifTool/QuickTime.pm#L3093
-                b'\xA9ART': {b'data': _MP4._data_parser('artist')},
-                b'\xA9alb': {b'data': _MP4._data_parser('album')},
-                b'\xA9cmt': {b'data': _MP4._data_parser('comment')},
-                b'\xA9com': {b'data': _MP4._data_parser('composer')},
-                b'\xA9con': {b'data': _MP4._data_parser('other.conductor')},
-                b'\xA9day': {b'data': _MP4._data_parser('year')},
-                b'\xA9des': {b'data': _MP4._data_parser('other.description')},
-                b'\xA9dir': {b'data': _MP4._data_parser('other.director')},
-                b'\xA9gen': {b'data': _MP4._data_parser('genre')},
-                b'\xA9grp': {b'data': _MP4._data_parser('other.grouping')},
-                b'\xA9lyr': {b'data': _MP4._data_parser('other.lyrics')},
-                b'\xA9mvc': {
-                    b'data': _MP4._data_parser('other.movement_total')
+            cls._meta_data_tree = {
+                b"moov": {
+                    b"udta": {
+                        b"meta": {
+                            b"ilst": {
+                                # http://atomicparsley.sourceforge.net/mpeg-4files.html
+                                # https://metacpan.org/dist/Image-ExifTool/source/lib/Image/ExifTool/QuickTime.pm#L3093
+                                b"\xa9ART": {b"data": _MP4._data_parser("artist")},
+                                b"\xa9alb": {b"data": _MP4._data_parser("album")},
+                                b"\xa9cmt": {b"data": _MP4._data_parser("comment")},
+                                b"\xa9com": {b"data": _MP4._data_parser("composer")},
+                                b"\xa9con": {b"data": _MP4._data_parser("other.conductor")},
+                                b"\xa9day": {b"data": _MP4._data_parser("year")},
+                                b"\xa9des": {b"data": _MP4._data_parser("other.description")},
+                                b"\xa9dir": {b"data": _MP4._data_parser("other.director")},
+                                b"\xa9gen": {b"data": _MP4._data_parser("genre")},
+                                b"\xa9grp": {b"data": _MP4._data_parser("other.grouping")},
+                                b"\xa9lyr": {b"data": _MP4._data_parser("other.lyrics")},
+                                b"\xa9mvc": {b"data": _MP4._data_parser("other.movement_total")},
+                                b"\xa9mvi": {b"data": _MP4._data_parser("other.movement")},
+                                b"\xa9mvn": {b"data": _MP4._data_parser("other.movement_name")},
+                                b"\xa9nam": {b"data": _MP4._data_parser("title")},
+                                b"\xa9pub": {b"data": _MP4._data_parser("other.publisher")},
+                                b"\xa9too": {b"data": _MP4._data_parser("other.encoded_by")},
+                                b"\xa9wrk": {b"data": _MP4._data_parser("other.work")},
+                                b"\xa9wrt": {b"data": _MP4._data_parser("composer")},
+                                b"aART": {b"data": _MP4._data_parser("albumartist")},
+                                b"cprt": {b"data": _MP4._data_parser("other.copyright")},
+                                b"desc": {b"data": _MP4._data_parser("other.description")},
+                                b"disk": {b"data": _MP4._nums_parser("disc", "disc_total")},
+                                b"gnre": {b"data": _MP4._parse_id3v1_genre},
+                                b"shwm": {b"data": _MP4._data_parser("other.show_movement")},
+                                b"trkn": {b"data": _MP4._nums_parser("track", "track_total")},
+                                b"tmpo": {b"data": _MP4._data_parser("other.bpm")},
+                                b"covr": {b"data": _MP4._parse_cover_image},
+                                b"----": _MP4._parse_custom_field,
+                            }
+                        }
+                    }
                 },
-                b'\xA9mvi': {b'data': _MP4._data_parser('other.movement')},
-                b'\xA9mvn': {
-                    b'data': _MP4._data_parser('other.movement_name')
-                },
-                b'\xA9nam': {b'data': _MP4._data_parser('title')},
-                b'\xA9pub': {b'data': _MP4._data_parser('other.publisher')},
-                b'\xA9too': {b'data': _MP4._data_parser('other.encoded_by')},
-                b'\xA9wrk': {b'data': _MP4._data_parser('other.work')},
-                b'\xA9wrt': {b'data': _MP4._data_parser('composer')},
-                b'aART': {b'data': _MP4._data_parser('albumartist')},
-                b'cprt': {b'data': _MP4._data_parser('other.copyright')},
-                b'desc': {b'data': _MP4._data_parser('other.description')},
-                b'disk': {b'data': _MP4._nums_parser('disc', 'disc_total')},
-                b'gnre': {b'data': _MP4._parse_id3v1_genre},
-                b'shwm': {b'data': _MP4._data_parser('other.show_movement')},
-                b'trkn': {b'data': _MP4._nums_parser('track', 'track_total')},
-                b'tmpo': {b'data': _MP4._data_parser('other.bpm')},
-                b'covr': {b'data': _MP4._parse_cover_image},
-                b'----': _MP4._parse_custom_field,
-            }}}}, b'uuid': _MP4._parse_uuid}
+                b"uuid": _MP4._parse_uuid,
+            }
         return cls._meta_data_tree
 
     @classmethod
@@ -624,22 +655,20 @@ class _MP4(TinyTag):
         return cls._combined_tree
 
     @staticmethod
-    def _read_atom_header(
-        fh: BinaryIO
-    ) -> tuple[bytes | None, int, int | None]:
+    def _read_atom_header(fh: BinaryIO) -> tuple[bytes | None, int, int | None]:
         atom_type = None
         atom_size = None
         atom_header = fh.read(8)
         header_size = len(atom_header)
         if header_size < 8:
             return atom_type, header_size, atom_size
-        atom_size = unpack_from('>I', atom_header)[0]
+        atom_size = unpack_from(">I", atom_header)[0]
         atom_type = atom_header[4:]
         if atom_size == 1:  # 64-bit size
             ext_size_header = fh.read(8)
             header_size += len(ext_size_header)
             if header_size == 16:
-                atom_size = unpack('>Q', ext_size_header)[0]
+                atom_size = unpack(">Q", ext_size_header)[0]
         if atom_size < header_size:
             # Invalid atom size, stop parsing. Technically an atom size of
             # 0 is valid, and means the atom extends to the end of the file,
@@ -649,12 +678,14 @@ class _MP4(TinyTag):
             atom_size -= header_size
         return atom_type, header_size, atom_size
 
-    def _traverse_atoms(self,
-                        fh: BinaryIO,
-                        path: _AtomTreeDict,
-                        curr_pos: int | None = None,
-                        stop_pos: int | None = None,
-                        curr_path: list[bytes] | None = None) -> int:
+    def _traverse_atoms(
+        self,
+        fh: BinaryIO,
+        path: _AtomTreeDict,
+        curr_pos: int | None = None,
+        stop_pos: int | None = None,
+        curr_path: list[bytes] | None = None,
+    ) -> int:
         if curr_pos is None:
             curr_pos = fh.tell()
         atom_type, header_size, atom_size = self._read_atom_header(fh)
@@ -663,16 +694,18 @@ class _MP4(TinyTag):
             # files tend to start with an 'ftyp' atom. Older files don't,
             # but their initial atom type only seem to use ASCII chars.
             if atom_type is None or not atom_type.isascii():
-                raise ParseError('Invalid MP4 header')
-            self.mime_type = 'audio/mp4'
+                raise ParseError("Invalid MP4 header")
+            self.mime_type = "audio/mp4"
         while atom_type is not None and atom_size is not None:
             curr_pos += header_size
             if curr_path is None:
                 curr_path = [atom_type]
             if _DEBUG:
-                print(f'{" " * 4 * len(curr_path)} '
-                      f'pos: {curr_pos - header_size} '
-                      f'atom: {atom_type!r} len: {atom_size + header_size}')
+                print(
+                    f"{' ' * 4 * len(curr_path)} "
+                    f"pos: {curr_pos - header_size} "
+                    f"atom: {atom_type!r} len: {atom_size + header_size}"
+                )
             if atom_size >= 4:
                 if atom_type in self._VERSIONED_ATOMS:  # skip atom version
                     curr_pos = fh.seek(4, SEEK_CUR)
@@ -690,39 +723,38 @@ class _MP4(TinyTag):
                     curr_pos += len(data)
                     for fieldname, value in sub_path(data):
                         if _DEBUG:
-                            print(' ' * 4 * len(curr_path), 'FIELD: ',
-                                  fieldname)
+                            print(" " * 4 * len(curr_path), "FIELD: ", fieldname)
                         if isinstance(value, Image):
                             # pylint: disable=protected-access
                             self.images._set_field(fieldname, value)
                         elif isinstance(value, list):
                             for subval in value:
                                 self._set_field(fieldname, subval)
-                        elif fieldname == 'codec':
+                        elif fieldname == "codec":
                             self.mime_type = f'audio/mp4; codecs="{value}"'
                         else:
                             self._set_field(fieldname, value)
             # if the path leaf is a dict, traverse deeper into the tree:
             elif isinstance(sub_path, dict):
                 curr_pos = self._traverse_atoms(
-                    fh, path=sub_path,
+                    fh,
+                    path=sub_path,
                     curr_pos=curr_pos,
                     stop_pos=curr_pos + atom_size,
-                    curr_path=curr_path + [atom_type]
+                    curr_path=curr_path + [atom_type],
                 )
             # unknown data atom, try to parse it
             elif curr_path == self._ILST_PATH:
-                field_name = (
-                    self._OTHER_PREFIX + atom_type.decode('latin-1').lower()
-                )
+                field_name = self._OTHER_PREFIX + atom_type.decode("latin-1").lower()
                 fh.seek(-header_size, SEEK_CUR)
                 curr_pos -= header_size
                 curr_pos = self._traverse_atoms(
                     fh,
-                    path={atom_type: {b'data': self._data_parser(field_name)}},
+                    path={atom_type: {b"data": self._data_parser(field_name)}},
                     curr_pos=curr_pos,
                     stop_pos=curr_pos + atom_size + header_size,
-                    curr_path=curr_path + [atom_type])
+                    curr_path=curr_path + [atom_type],
+                )
             # if no action was specified using dict or callable, jump over atom
             else:
                 curr_pos = fh.seek(atom_size, SEEK_CUR)
@@ -733,21 +765,20 @@ class _MP4(TinyTag):
         return curr_pos
 
     @classmethod
-    def _data_parser(
-        cls, fieldname: str
-    ) -> Callable[[bytes], Iterator[tuple[str, str]]]:
+    def _data_parser(cls, fieldname: str) -> Callable[[bytes], Iterator[tuple[str, str]]]:
         def _parse_data_atom(data: bytes) -> Iterator[tuple[str, str]]:
-            data_type = unpack_from('>I', data)[0]
+            data_type = unpack_from(">I", data)[0]
             data = data[8:]
             value = ""
-            if data_type == 1:     # UTF-8 string
-                value = data.decode('utf-8', 'replace')
+            if data_type == 1:  # UTF-8 string
+                value = data.decode("utf-8", "replace")
             elif data_type == 21:  # BE signed integer
                 fmts = cls._UNPACK_FORMATS
                 data_len = len(data)
                 if data_len in fmts:
                     value = str(unpack(fmts[data_len], data)[0])
             yield fieldname, value
+
         return _parse_data_atom
 
     @classmethod
@@ -756,46 +787,44 @@ class _MP4(TinyTag):
     ) -> Callable[[bytes], Iterator[tuple[str, int]]]:
         def _parse_nums(data: bytes) -> Iterator[tuple[str, int]]:
             number_data = data[8:14]
-            numbers = unpack('>3H', number_data)
+            numbers = unpack(">3H", number_data)
             # for some reason the first number is always irrelevant.
             yield fieldname1, numbers[1]
             yield fieldname2, numbers[2]
+
         return _parse_nums
 
     @classmethod
     def _parse_id3v1_genre(cls, data: bytes) -> Iterator[tuple[str, str]]:
         # dunno why genre is offset by -1 but that's how mutagen does it
-        idx = unpack_from('>H', data, 8)[0] - 1
+        idx = unpack_from(">H", data, 8)[0] - 1
         # pylint: disable=protected-access
         if idx < len(_ID3._ID3V1_GENRES):
-            yield 'genre', _ID3._ID3V1_GENRES[idx]
+            yield "genre", _ID3._ID3V1_GENRES[idx]
 
     @classmethod
-    def _parse_cover_image(cls,
-                           data: bytes) -> Iterator[tuple[str, Image]]:
-        data_type = unpack_from('>I', data)[0]
-        image_name = 'front_cover'
+    def _parse_cover_image(cls, data: bytes) -> Iterator[tuple[str, Image]]:
+        data_type = unpack_from(">I", data)[0]
+        image_name = "front_cover"
         image_data = data[8:]
-        image = Image(
-            image_name, len(image_data), image_data,
-            cls._IMAGE_MIME_TYPES.get(data_type))
+        image = Image(image_name, len(image_data), image_data, cls._IMAGE_MIME_TYPES.get(data_type))
         yield image_name, image
 
     @classmethod
-    def _parse_custom_field(cls,
-                            data: bytes) -> Iterator[tuple[str, list[str]]]:
+    def _parse_custom_field(cls, data: bytes) -> Iterator[tuple[str, list[str]]]:
         fh = BytesIO(data)
         field_name = None
         values: list[str] = []
         atom_type, _header_size, atom_size = cls._read_atom_header(fh)
         while atom_type is not None and atom_size is not None:
-            if atom_type == b'name':
+            if atom_type == b"name":
                 atom_value = fh.read(atom_size)[4:].lower()
-                field_name = atom_value.decode('utf-8', 'replace')
+                field_name = atom_value.decode("utf-8", "replace")
                 # pylint: disable=protected-access
                 field_name = cls._CUSTOM_FIELD_NAME_MAPPING.get(
-                    field_name, cls._OTHER_PREFIX + field_name)
-            elif atom_type == b'data' and field_name:
+                    field_name, cls._OTHER_PREFIX + field_name
+                )
+            elif atom_type == b"data" and field_name:
                 data_atom = fh.read(atom_size)
                 parser = cls._data_parser(field_name)
                 atom_values = parser(data_atom)
@@ -812,10 +841,8 @@ class _MP4(TinyTag):
     def _parse_uuid(cls, data: bytes) -> Iterator[tuple[str, str]]:
         uuid_len = 16
         uuid = data[:uuid_len]
-        if uuid == (
-            b'\xBE\x7A\xCF\xCB\x97\xA9\x42\xE8\x9C\x71\x99\x94\x91\xE3\xAF\xAC'
-        ):
-            yield 'other.xmp', data[uuid_len:].decode('utf-8', 'replace')
+        if uuid == (b"\xbe\x7a\xcf\xcb\x97\xa9\x42\xe8\x9c\x71\x99\x94\x91\xe3\xaf\xac"):
+            yield "other.xmp", data[uuid_len:].decode("utf-8", "replace")
 
     @classmethod
     def _parse_mp4a(cls, data: bytes) -> Iterator[tuple[str, str | float]]:
@@ -825,13 +852,13 @@ class _MP4(TinyTag):
         # http://sasperger.tistory.com/103
 
         # jump over version and flags
-        channels = unpack_from('>H', data, 16)[0]
+        channels = unpack_from(">H", data, 16)[0]
         # jump over bit_depth, QT compr id & pkt size
-        samplerate = unpack_from('>I', data, 22)[0]
+        samplerate = unpack_from(">I", data, 22)[0]
         if channels > 0:
-            yield 'channels', channels
+            yield "channels", channels
         if samplerate > 0:
-            yield 'samplerate', samplerate
+            yield "samplerate", samplerate
 
         # ES Description Atom
         def _read_descriptor_size(data: bytes, offset: int) -> tuple[int, int]:
@@ -845,20 +872,20 @@ class _MP4(TinyTag):
                     break
             return size, offset
 
-        offset = 36 + 5   # jump over version, flags and tag
+        offset = 36 + 5  # jump over version, flags and tag
 
         # ES Descriptor
         _size, offset = _read_descriptor_size(data, offset)
-        offset += 4   # jump over ES id, flags and tag
+        offset += 4  # jump over ES id, flags and tag
 
         # Decoder Config Descriptor
         _size, offset = _read_descriptor_size(data, offset)
         object_type = data[offset]
-        codec = f'mp4a.{object_type:X}'
+        codec = f"mp4a.{object_type:X}"
         offset += 9
-        avg_br = unpack_from('>I', data, offset)[0]
+        avg_br = unpack_from(">I", data, offset)[0]
         if avg_br > 0:
-            yield 'bitrate', avg_br / 1000  # kbit/s
+            yield "bitrate", avg_br / 1000  # kbit/s
         offset += 5
 
         # Decoder Specific Info
@@ -871,27 +898,27 @@ class _MP4(TinyTag):
             extended = ((first & 0x07) << 3) | (second >> 5)
             audio_object_type = 32 + extended
         if audio_object_type:
-            codec += f'.{audio_object_type}'
+            codec += f".{audio_object_type}"
         if object_type:
-            yield 'codec', codec
-            yield 'is_lossless', codec in cls._LOSSLESS_CODECS
+            yield "codec", codec
+            yield "is_lossless", codec in cls._LOSSLESS_CODECS
 
     @classmethod
     def _parse_alac(cls, data: bytes) -> Iterator[tuple[str, str | int]]:
         # https://github.com/macosforge/alac/blob/master/ALACMagicCookieDescription.txt
-        yield 'codec', 'alac'
-        yield 'is_lossless', True
+        yield "codec", "alac"
+        yield "is_lossless", True
         bitdepth = data[45]
         channels = data[49]
-        avg_br, samplerate = unpack_from('>II', data, 56)
+        avg_br, samplerate = unpack_from(">II", data, 56)
         if bitdepth > 0:
-            yield 'bitdepth', bitdepth
+            yield "bitdepth", bitdepth
         if channels > 0:
-            yield 'channels', channels
+            yield "channels", channels
         if avg_br > 0:
-            yield 'bitrate', avg_br / 1000
+            yield "bitrate", avg_br / 1000
         if samplerate:
-            yield 'samplerate', samplerate
+            yield "samplerate", samplerate
 
     @classmethod
     def _parse_mvhd(cls, data: bytes) -> Iterator[tuple[str, float]]:
@@ -899,13 +926,13 @@ class _MP4(TinyTag):
         version = data[0]
         # jump over flags, create & mod times
         if version == 0:  # uses 32 bit integers for timestamps
-            time_scale, duration = unpack_from('>II', data, 12)
+            time_scale, duration = unpack_from(">II", data, 12)
             if time_scale > 0:
-                yield 'duration', duration / time_scale
+                yield "duration", duration / time_scale
         elif version == 1:  # uses 64-bit integers for timestamps
-            time_scale, duration = unpack_from('>IQ', data, 20)
+            time_scale, duration = unpack_from(">IQ", data, 20)
             if time_scale > 0:
-                yield 'duration', duration / time_scale
+                yield "duration", duration / time_scale
 
 
 class _ID3(TinyTag):
@@ -914,153 +941,346 @@ class _ID3(TinyTag):
     _ID3_MAPPING = {
         # Mapping from Frame ID to a field of the TinyTag
         # https://exiftool.org/TagNames/ID3.html
-        b'COMM': 'comment', b'COM': 'comment',
-        b'TRCK': 'track', b'TRK': 'track',
-        b'TYER': 'year', b'TYE': 'year', b'TDRC': 'year',
-        b'TALB': 'album', b'TAL': 'album',
-        b'TPE1': 'artist', b'TP1': 'artist',
-        b'TIT2': 'title', b'TT2': 'title',
-        b'TCON': 'genre', b'TCO': 'genre',
-        b'TPOS': 'disc', b'TPA': 'disc',
-        b'TPE2': 'albumartist', b'TP2': 'albumartist',
-        b'TCOM': 'composer', b'TCM': 'composer',
-        b'WOAR': 'other.url', b'WAR': 'other.url',
-        b'TSRC': 'other.isrc', b'TRC': 'other.isrc',
-        b'TCOP': 'other.copyright', b'TCR': 'other.copyright',
-        b'TBPM': 'other.bpm', b'TBP': 'other.bpm',
-        b'TKEY': 'other.initial_key', b'TKE': 'other.initial_key',
-        b'TLAN': 'other.language', b'TLA': 'other.language',
-        b'TPUB': 'other.publisher', b'TPB': 'other.publisher',
-        b'USLT': 'other.lyrics', b'ULT': 'other.lyrics',
-        b'TPE3': 'other.conductor', b'TP3': 'other.conductor',
-        b'TEXT': 'other.lyricist', b'TXT': 'other.lyricist',
-        b'TSST': 'other.set_subtitle',
-        b'TENC': 'other.encoded_by', b'TEN': 'other.encoded_by',
-        b'TSSE': 'other.encoder_settings', b'TSS': 'other.encoder_settings',
-        b'TMED': 'other.media', b'TMT': 'other.media',
-        b'WCOP': 'other.license',
-        b'MVNM': 'other.movement_name',
-        b'MVIN': 'other.movement',
-        b'GRP1': 'modern_grouping', b'GP1': 'modern_grouping',
-        b'TIT1': 'legacy_grouping', b'TT1': 'legacy_grouping',
+        b"COMM": "comment",
+        b"COM": "comment",
+        b"TRCK": "track",
+        b"TRK": "track",
+        b"TYER": "year",
+        b"TYE": "year",
+        b"TDRC": "year",
+        b"TALB": "album",
+        b"TAL": "album",
+        b"TPE1": "artist",
+        b"TP1": "artist",
+        b"TIT2": "title",
+        b"TT2": "title",
+        b"TCON": "genre",
+        b"TCO": "genre",
+        b"TPOS": "disc",
+        b"TPA": "disc",
+        b"TPE2": "albumartist",
+        b"TP2": "albumartist",
+        b"TCOM": "composer",
+        b"TCM": "composer",
+        b"WOAR": "other.url",
+        b"WAR": "other.url",
+        b"TSRC": "other.isrc",
+        b"TRC": "other.isrc",
+        b"TCOP": "other.copyright",
+        b"TCR": "other.copyright",
+        b"TBPM": "other.bpm",
+        b"TBP": "other.bpm",
+        b"TKEY": "other.initial_key",
+        b"TKE": "other.initial_key",
+        b"TLAN": "other.language",
+        b"TLA": "other.language",
+        b"TPUB": "other.publisher",
+        b"TPB": "other.publisher",
+        b"USLT": "other.lyrics",
+        b"ULT": "other.lyrics",
+        b"TPE3": "other.conductor",
+        b"TP3": "other.conductor",
+        b"TEXT": "other.lyricist",
+        b"TXT": "other.lyricist",
+        b"TSST": "other.set_subtitle",
+        b"TENC": "other.encoded_by",
+        b"TEN": "other.encoded_by",
+        b"TSSE": "other.encoder_settings",
+        b"TSS": "other.encoder_settings",
+        b"TMED": "other.media",
+        b"TMT": "other.media",
+        b"WCOP": "other.license",
+        b"MVNM": "other.movement_name",
+        b"MVIN": "other.movement",
+        b"GRP1": "modern_grouping",
+        b"GP1": "modern_grouping",
+        b"TIT1": "legacy_grouping",
+        b"TT1": "legacy_grouping",
     }
     _ID3_MAPPING_CUSTOM = {
-        'artists': 'artist',
-        'director': 'other.director',
-        'license': 'other.license',
-        'barcode': 'other.barcode',
-        'catalognumber': 'other.catalog_number',
-        'showmovement': 'other.show_movement'
+        "artists": "artist",
+        "director": "other.director",
+        "license": "other.license",
+        "barcode": "other.barcode",
+        "catalognumber": "other.catalog_number",
+        "showmovement": "other.show_movement",
     }
-    _EMPTY_FRAME_IDS = {b'\x00\x00\x00\x00', b'\x00\x00\x00'}
-    _IMAGE_FRAME_IDS = {b'APIC', b'PIC'}
-    _CUSTOM_FRAME_IDS = {b'TXXX', b'TXX'}
-    _SYNCED_LYRICS_FRAME_IDS = {b'SYLT', b'SLT'}
+    _EMPTY_FRAME_IDS = {b"\x00\x00\x00\x00", b"\x00\x00\x00"}
+    _IMAGE_FRAME_IDS = {b"APIC", b"PIC"}
+    _CUSTOM_FRAME_IDS = {b"TXXX", b"TXX"}
+    _SYNCED_LYRICS_FRAME_IDS = {b"SYLT", b"SLT"}
     _IGNORED_FRAME_IDS = {
-        b'AENC', b'CRA',
-        b'APIC', b'PIC',
-        b'ASPI',
-        b'ATXT',
-        b'CHAP',
-        b'COMR',
-        b'CRM',
-        b'CTOC',
-        b'ENCR',
-        b'EQU2', b'EQU',
-        b'ETCO', b'ETC',
-        b'GEOB', b'GEO',
-        b'GRID',
-        b'LINK', b'LNK',
-        b'MCDI', b'MCI',
-        b'MLLT', b'MLL',
-        b'OWNE',
-        b'PCNT', b'CNT',
-        b'POPM', b'POP',
-        b'POSS',
-        b'RBUF', b'BUF',
-        b'RGAD',
-        b'RVA2', b'RVA',
-        b'RVRB', b'REV',
-        b'SEEK',
-        b'SIGN',
-        b'SYTC', b'STC',
-        b'USER',
-        b'WXXX', b'WXX',
+        b"AENC",
+        b"CRA",
+        b"APIC",
+        b"PIC",
+        b"ASPI",
+        b"ATXT",
+        b"CHAP",
+        b"COMR",
+        b"CRM",
+        b"CTOC",
+        b"ENCR",
+        b"EQU2",
+        b"EQU",
+        b"ETCO",
+        b"ETC",
+        b"GEOB",
+        b"GEO",
+        b"GRID",
+        b"LINK",
+        b"LNK",
+        b"MCDI",
+        b"MCI",
+        b"MLLT",
+        b"MLL",
+        b"OWNE",
+        b"PCNT",
+        b"CNT",
+        b"POPM",
+        b"POP",
+        b"POSS",
+        b"RBUF",
+        b"BUF",
+        b"RGAD",
+        b"RVA2",
+        b"RVA",
+        b"RVRB",
+        b"REV",
+        b"SEEK",
+        b"SIGN",
+        b"SYTC",
+        b"STC",
+        b"USER",
+        b"WXXX",
+        b"WXX",
     }
     _VALID_STRING_ENCODINGS = {0x00, 0x01, 0x02, 0x03}
     _ID3V1_TAG_SIZE = 128
     _ID3V2_HEADER_SIZE = 10
     _ID3V1_GENRES = (
-        'Blues', 'Classic Rock', 'Country', 'Dance', 'Disco',
-        'Funk', 'Grunge', 'Hip-Hop', 'Jazz', 'Metal', 'New Age', 'Oldies',
-        'Other', 'Pop', 'R&B', 'Rap', 'Reggae', 'Rock', 'Techno', 'Industrial',
-        'Alternative', 'Ska', 'Death Metal', 'Pranks', 'Soundtrack',
-        'Euro-Techno', 'Ambient', 'Trip-Hop', 'Vocal', 'Jazz+Funk', 'Fusion',
-        'Trance', 'Classical', 'Instrumental', 'Acid', 'House', 'Game',
-        'Sound Clip', 'Gospel', 'Noise', 'AlternRock', 'Bass', 'Soul', 'Punk',
-        'Space', 'Meditative', 'Instrumental Pop', 'Instrumental Rock',
-        'Ethnic', 'Gothic', 'Darkwave', 'Techno-Industrial', 'Electronic',
-        'Pop-Folk', 'Eurodance', 'Dream', 'Southern Rock', 'Comedy', 'Cult',
-        'Gangsta', 'Top 40', 'Christian Rap', 'Pop/Funk', 'Jungle',
-        'Native American', 'Cabaret', 'New Wave', 'Psychadelic', 'Rave',
-        'Showtunes', 'Trailer', 'Lo-Fi', 'Tribal', 'Acid Punk', 'Acid Jazz',
-        'Polka', 'Retro', 'Musical', 'Rock & Roll', 'Hard Rock',
+        "Blues",
+        "Classic Rock",
+        "Country",
+        "Dance",
+        "Disco",
+        "Funk",
+        "Grunge",
+        "Hip-Hop",
+        "Jazz",
+        "Metal",
+        "New Age",
+        "Oldies",
+        "Other",
+        "Pop",
+        "R&B",
+        "Rap",
+        "Reggae",
+        "Rock",
+        "Techno",
+        "Industrial",
+        "Alternative",
+        "Ska",
+        "Death Metal",
+        "Pranks",
+        "Soundtrack",
+        "Euro-Techno",
+        "Ambient",
+        "Trip-Hop",
+        "Vocal",
+        "Jazz+Funk",
+        "Fusion",
+        "Trance",
+        "Classical",
+        "Instrumental",
+        "Acid",
+        "House",
+        "Game",
+        "Sound Clip",
+        "Gospel",
+        "Noise",
+        "AlternRock",
+        "Bass",
+        "Soul",
+        "Punk",
+        "Space",
+        "Meditative",
+        "Instrumental Pop",
+        "Instrumental Rock",
+        "Ethnic",
+        "Gothic",
+        "Darkwave",
+        "Techno-Industrial",
+        "Electronic",
+        "Pop-Folk",
+        "Eurodance",
+        "Dream",
+        "Southern Rock",
+        "Comedy",
+        "Cult",
+        "Gangsta",
+        "Top 40",
+        "Christian Rap",
+        "Pop/Funk",
+        "Jungle",
+        "Native American",
+        "Cabaret",
+        "New Wave",
+        "Psychadelic",
+        "Rave",
+        "Showtunes",
+        "Trailer",
+        "Lo-Fi",
+        "Tribal",
+        "Acid Punk",
+        "Acid Jazz",
+        "Polka",
+        "Retro",
+        "Musical",
+        "Rock & Roll",
+        "Hard Rock",
         # Wimamp Extended Genres
-        'Folk', 'Folk-Rock', 'National Folk', 'Swing', 'Fast Fusion', 'Bebob',
-        'Latin', 'Revival', 'Celtic', 'Bluegrass', 'Avantgarde', 'Gothic Rock',
-        'Progressive Rock', 'Psychedelic Rock', 'Symphonic Rock', 'Slow Rock',
-        'Big Band', 'Chorus', 'Easy listening', 'Acoustic', 'Humour', 'Speech',
-        'Chanson', 'Opera', 'Chamber Music', 'Sonata', 'Symphony',
-        'Booty Bass', 'Primus', 'Porn Groove', 'Satire', 'Slow Jam', 'Club',
-        'Tango', 'Samba', 'Folklore', 'Ballad', 'Power Ballad',
-        'Rhythmic Soul', 'Freestyle', 'Duet', 'Punk Rock', 'Drum Solo',
-        'A capella', 'Euro-House', 'Dance Hall', 'Goa', 'Drum & Bass',
-        'Club-House', 'Hardcore Techno', 'Terror', 'Indie', 'BritPop',
-        'Afro-Punk', 'Polsk Punk', 'Beat', 'Christian Gangsta Rap',
-        'Heavy Metal', 'Black Metal', 'Contemporary Christian',
-        'Christian Rock',
+        "Folk",
+        "Folk-Rock",
+        "National Folk",
+        "Swing",
+        "Fast Fusion",
+        "Bebob",
+        "Latin",
+        "Revival",
+        "Celtic",
+        "Bluegrass",
+        "Avantgarde",
+        "Gothic Rock",
+        "Progressive Rock",
+        "Psychedelic Rock",
+        "Symphonic Rock",
+        "Slow Rock",
+        "Big Band",
+        "Chorus",
+        "Easy listening",
+        "Acoustic",
+        "Humour",
+        "Speech",
+        "Chanson",
+        "Opera",
+        "Chamber Music",
+        "Sonata",
+        "Symphony",
+        "Booty Bass",
+        "Primus",
+        "Porn Groove",
+        "Satire",
+        "Slow Jam",
+        "Club",
+        "Tango",
+        "Samba",
+        "Folklore",
+        "Ballad",
+        "Power Ballad",
+        "Rhythmic Soul",
+        "Freestyle",
+        "Duet",
+        "Punk Rock",
+        "Drum Solo",
+        "A capella",
+        "Euro-House",
+        "Dance Hall",
+        "Goa",
+        "Drum & Bass",
+        "Club-House",
+        "Hardcore Techno",
+        "Terror",
+        "Indie",
+        "BritPop",
+        "Afro-Punk",
+        "Polsk Punk",
+        "Beat",
+        "Christian Gangsta Rap",
+        "Heavy Metal",
+        "Black Metal",
+        "Contemporary Christian",
+        "Christian Rock",
         # WinAmp 1.91
-        'Merengue', 'Salsa', 'Thrash Metal', 'Anime', 'Jpop', 'Synthpop',
+        "Merengue",
+        "Salsa",
+        "Thrash Metal",
+        "Anime",
+        "Jpop",
+        "Synthpop",
         # WinAmp 5.6
-        'Abstract', 'Art Rock', 'Baroque', 'Bhangra', 'Big Beat', 'Breakbeat',
-        'Chillout', 'Downtempo', 'Dub', 'EBM', 'Eclectic', 'Electro',
-        'Electroclash', 'Emo', 'Experimental', 'Garage', 'Illbient',
-        'Industro-Goth', 'Jam Band', 'Krautrock', 'Leftfield', 'Lounge',
-        'Math Rock', 'New Romantic', 'Nu-Breakz', 'Post-Punk', 'Post-Rock',
-        'Psytrance', 'Shoegaze', 'Space Rock', 'Trop Rock', 'World Music',
-        'Neoclassical', 'Audiobook', 'Audio Theatre', 'Neue Deutsche Welle',
-        'Podcast', 'Indie Rock', 'G-Funk', 'Dubstep', 'Garage Rock',
-        'Psybient',
+        "Abstract",
+        "Art Rock",
+        "Baroque",
+        "Bhangra",
+        "Big Beat",
+        "Breakbeat",
+        "Chillout",
+        "Downtempo",
+        "Dub",
+        "EBM",
+        "Eclectic",
+        "Electro",
+        "Electroclash",
+        "Emo",
+        "Experimental",
+        "Garage",
+        "Illbient",
+        "Industro-Goth",
+        "Jam Band",
+        "Krautrock",
+        "Leftfield",
+        "Lounge",
+        "Math Rock",
+        "New Romantic",
+        "Nu-Breakz",
+        "Post-Punk",
+        "Post-Rock",
+        "Psytrance",
+        "Shoegaze",
+        "Space Rock",
+        "Trop Rock",
+        "World Music",
+        "Neoclassical",
+        "Audiobook",
+        "Audio Theatre",
+        "Neue Deutsche Welle",
+        "Podcast",
+        "Indie Rock",
+        "G-Funk",
+        "Dubstep",
+        "Garage Rock",
+        "Psybient",
     )
     _ID3V2_2_IMAGE_FORMATS = {
-        b'bmp': 'image/bmp',
-        b'jpg': 'image/jpeg',
-        b'png': 'image/png',
+        b"bmp": "image/bmp",
+        b"jpg": "image/jpeg",
+        b"png": "image/png",
     }
     _IMAGE_TYPES = (
-        'other.generic',
-        'other.icon',
-        'other.alt_icon',
-        'front_cover',
-        'back_cover',
-        'other.leaflet',
-        'media',
-        'other.lead_artist',
-        'other.artist',
-        'other.conductor',
-        'other.band',
-        'other.composer',
-        'other.lyricist',
-        'other.recording_location',
-        'other.during_recording',
-        'other.during_performance',
-        'other.screen_capture',
-        'other.bright_colored_fish',
-        'other.illustration',
-        'other.band_logo',
-        'other.publisher_logo',
+        "other.generic",
+        "other.icon",
+        "other.alt_icon",
+        "front_cover",
+        "back_cover",
+        "other.leaflet",
+        "media",
+        "other.lead_artist",
+        "other.artist",
+        "other.conductor",
+        "other.band",
+        "other.composer",
+        "other.lyricist",
+        "other.recording_location",
+        "other.during_recording",
+        "other.during_performance",
+        "other.screen_capture",
+        "other.bright_colored_fish",
+        "other.illustration",
+        "other.band_logo",
+        "other.publisher_logo",
     )
-    _UNKNOWN_IMAGE_TYPE = 'other.unknown'
+    _UNKNOWN_IMAGE_TYPE = "other.unknown"
 
     def __init__(self) -> None:
         super().__init__()
@@ -1081,20 +1301,19 @@ class _ID3(TinyTag):
         if self._only_id3:
             return
         header = fh.read(4)
-        if ((self.filename is not None and self.filename.endswith('.flac'))
-                or header == b'fLaC'):
-            self.mime_type = 'audio/flac'
+        if (self.filename is not None and self.filename.endswith(".flac")) or header == b"fLaC":
+            self.mime_type = "audio/flac"
             fh.seek(audio_offset)
             flac_tag = _Flac()
             flac_tag.filename = self.filename
             flac_tag.filesize = self.filesize
             flac_tag._filehandler = fh
             flac_tag._load(
-                tags=self._parse_tags, duration=self._parse_duration,
-                image=self._load_image)
+                tags=self._parse_tags, duration=self._parse_duration, image=self._load_image
+            )
             self._update(flac_tag)
         else:
-            self.mime_type = 'audio/mpeg'
+            self.mime_type = "audio/mpeg"
             end_padding = 0
             if self.filesize >= self._ID3V1_TAG_SIZE:
                 # try parsing id3v1 at the end of file
@@ -1118,13 +1337,12 @@ class _ID3(TinyTag):
         # for info on the specs, see: http://id3.org/Developer%20Information
         header = fh.read(self._ID3V2_HEADER_SIZE)
         # check if there is an ID3v2 tag at the beginning of the file
-        if (len(header) == self._ID3V2_HEADER_SIZE
-                and header.startswith(b'ID3')):
+        if len(header) == self._ID3V2_HEADER_SIZE and header.startswith(b"ID3"):
             major = header[3]
             extended = (header[5] & 0x40) > 0
             size += self._unsynchsafe(header, 6)
             if _DEBUG:
-                print(f'Found id3 v2.{major} tag with size {size}')
+                print(f"Found id3 v2.{major} tag with size {size}")
         return size, extended, major
 
     def _parse_id3v2(self, fh: BinaryIO) -> int:
@@ -1149,47 +1367,47 @@ class _ID3(TinyTag):
             content = fh.read(3 + 30 + 30 + 30 + 4 + 30 + 1)
         else:
             content = fh.read(3)
-        if not content.startswith(b'TAG'):  # check if this is an ID3 v1 tag
+        if not content.startswith(b"TAG"):  # check if this is an ID3 v1 tag
             return False
         if not self._parse_tags:
             return True
 
         def asciidecode(x: bytes) -> str:
-            return self._unpad(
-                x.decode(self._default_encoding or 'latin1', 'replace'))
+            return self._unpad(x.decode(self._default_encoding or "latin1", "replace"))
+
         # Only set fields that were not set by ID3v2 tags, as ID3v1
         # tags are more likely to be outdated or have encoding issues
         if not self.title:
             value = asciidecode(content[3:33])
-            self._set_field('title', value)
+            self._set_field("title", value)
         if not self.artist:
             value = asciidecode(content[33:63])
-            self._set_field('artist', value)
+            self._set_field("artist", value)
         if not self.album:
             value = asciidecode(content[63:93])
-            self._set_field('album', value)
+            self._set_field("album", value)
         if not self.year:
             value = asciidecode(content[93:97])
-            self._set_field('year', value)
+            self._set_field("year", value)
         comment = content[97:127]
         if comment[-2] == 0 and comment[-1] != 0:
             if self.track is None:
-                self._set_field('track', comment[-1])
+                self._set_field("track", comment[-1])
             comment = comment[:-2]
         if not self.comment:
             value = asciidecode(comment)
-            self._set_field('comment', value)
+            self._set_field("comment", value)
         if not self.genre:
             genre_id = content[127]
             if genre_id < len(self._ID3V1_GENRES):
-                self._set_field('genre', self._ID3V1_GENRES[genre_id])
+                self._set_field("genre", self._ID3V1_GENRES[genre_id])
         return True
 
     def _set_custom_field(self, custom_field_name: str, value: str) -> None:
         custom_field_name_lower = custom_field_name.lower()
         field_name = self._ID3_MAPPING_CUSTOM.get(
-            custom_field_name_lower,
-            self._OTHER_PREFIX + custom_field_name_lower)
+            custom_field_name_lower, self._OTHER_PREFIX + custom_field_name_lower
+        )
         self._set_field(field_name, value)
 
     def _set_grouping_work_fields(self) -> None:
@@ -1197,25 +1415,27 @@ class _ID3(TinyTag):
         # repurposed the TIT1 frame for 'work'. Handle this mess here.
         if self._modern_grouping_values:
             for value in self._modern_grouping_values:
-                self._set_other_field('grouping', value)
+                self._set_other_field("grouping", value)
             for value in self._legacy_grouping_values:
-                self._set_other_field('work', value)
+                self._set_other_field("work", value)
             return
         for value in self._legacy_grouping_values:
-            self._set_other_field('grouping', value)
+            self._set_other_field("grouping", value)
 
     @classmethod
-    def _create_tag_image(cls,
-                          data: bytes,
-                          pic_type: int,
-                          mime_type: str | None = None,
-                          description: str | None = None) -> tuple[str, Image]:
+    def _create_tag_image(
+        cls,
+        data: bytes,
+        pic_type: int,
+        mime_type: str | None = None,
+        description: str | None = None,
+    ) -> tuple[str, Image]:
         field_name = cls._UNKNOWN_IMAGE_TYPE
         if 0 <= pic_type <= len(cls._IMAGE_TYPES):
             field_name = cls._IMAGE_TYPES[pic_type]
         name = field_name
         if field_name.startswith(cls._OTHER_PREFIX):
-            name = field_name[len(cls._OTHER_PREFIX):]
+            name = field_name[len(cls._OTHER_PREFIX) :]
         image = Image(name, len(data), data)
         if mime_type:
             image.mime_type = mime_type
@@ -1223,34 +1443,29 @@ class _ID3(TinyTag):
             image.description = description
         return field_name, image
 
-    def _parse_image(self,
-                     frame_id: bytes,
-                     content: bytes) -> tuple[str, Image]:
+    def _parse_image(self, frame_id: bytes, content: bytes) -> tuple[str, Image]:
         # See section 4.14: http://id3.org/id3v2.4.0-frames
         encoding = content[0]
-        if frame_id == b'PIC':  # ID3 v2.2:
+        if frame_id == b"PIC":  # ID3 v2.2:
             imgformat = content[1:4].lower()
             mime_type = self._ID3V2_2_IMAGE_FORMATS.get(imgformat)
             desc_start_pos = 5
         else:  # ID3 v2.3+
             mime_start_pos = 1
-            mime_end_pos = self._find_string_end_pos(
-                content, start_pos=mime_start_pos)
-            mime_type = self._decode_string(
-                content[mime_start_pos:mime_end_pos]).lower()
+            mime_end_pos = self._find_string_end_pos(content, start_pos=mime_start_pos)
+            mime_type = self._decode_string(content[mime_start_pos:mime_end_pos]).lower()
             desc_start_pos = mime_end_pos + 1
         pic_type = content[desc_start_pos - 1]
-        desc_end_pos = self._find_string_end_pos(
-            content, encoding, desc_start_pos)
+        desc_end_pos = self._find_string_end_pos(content, encoding, desc_start_pos)
         # skip stray null byte in broken file
-        if (desc_end_pos + 1 < len(content)
-                and content[desc_end_pos] == 0x00
-                and content[desc_end_pos + 1] != 0x00):
+        if (
+            desc_end_pos + 1 < len(content)
+            and content[desc_end_pos] == 0x00
+            and content[desc_end_pos + 1] != 0x00
+        ):
             desc_end_pos += 1
-        desc = self._decode_string(
-            content[desc_start_pos:desc_end_pos], encoding)
-        return self._create_tag_image(
-            content[desc_end_pos:], pic_type, mime_type, desc)
+        desc = self._decode_string(content[desc_start_pos:desc_end_pos], encoding)
+        return self._create_tag_image(content[desc_end_pos:], pic_type, mime_type, desc)
 
     @staticmethod
     def _lrc_timestamp(seconds: float) -> str:
@@ -1273,15 +1488,14 @@ class _ID3(TinyTag):
         found_line = False
         while offset < content_length:
             end_pos = self._find_string_end_pos(content, encoding, offset)
-            value = self._decode_string(
-                content[offset:end_pos], encoding).lstrip('\n')
+            value = self._decode_string(content[offset:end_pos], encoding).lstrip("\n")
             offset = end_pos
             if offset + 4 > content_length:
                 break
-            time = unpack_from('>I', content, offset)[0]
+            time = unpack_from(">I", content, offset)[0]
             offset += 4
             if found_line:
-                lyrics += '\n'
+                lyrics += "\n"
             found_line = True
             if timestamp_format == 0x02:
                 # time in milliseconds
@@ -1289,13 +1503,10 @@ class _ID3(TinyTag):
             else:
                 lyrics += value
                 continue
-            lyrics += f'[{timestamp}]{value}'
+            lyrics += f"[{timestamp}]{value}"
         return lyrics
 
-    def _parse_frame(self,
-                     fh: BinaryIO,
-                     total_size: int,
-                     id3version: int | None = None) -> int:
+    def _parse_frame(self, fh: BinaryIO, total_size: int, id3version: int | None = None) -> int:
         # ID3v2.2 especially ugly. see: http://id3.org/id3v2-00
         header_len = parsed_size = 6 if id3version == 2 else 10
         frame_size_bytes = 3 if id3version == 2 else 4
@@ -1308,15 +1519,17 @@ class _ID3(TinyTag):
             return -1
         frame_size: int
         if frame_size_bytes == 3:
-            frame_size = int.from_bytes(header[3:6], 'big')
+            frame_size = int.from_bytes(header[3:6], "big")
         elif is_synchsafe_int:
             frame_size = self._unsynchsafe(header, 4)
         else:
-            frame_size = unpack_from('>I', header, 4)[0]
+            frame_size = unpack_from(">I", header, 4)[0]
         parsed_size += frame_size
         if _DEBUG:
-            print(f'Found id3 Frame {frame_id!r} at '
-                  f'{fh.tell()}-{fh.tell() + frame_size} of {self.filesize}')
+            print(
+                f"Found id3 Frame {frame_id!r} at "
+                f"{fh.tell()}-{fh.tell() + frame_size} of {self.filesize}"
+            )
         if frame_size == 0:
             return parsed_size
         if frame_size > total_size:
@@ -1325,7 +1538,7 @@ class _ID3(TinyTag):
         if self._parse_tags and frame_id in self._ID3_MAPPING:
             fieldname = self._ID3_MAPPING[frame_id]
             content = fh.read(frame_size)
-            if fieldname in {'comment', 'other.lyrics'}:
+            if fieldname in {"comment", "other.lyrics"}:
                 encoding = content[0]
                 content = content[4:]
                 end_pos = self._find_string_end_pos(content, encoding)
@@ -1334,12 +1547,12 @@ class _ID3(TinyTag):
                     content_descriptor = value
                     value = self._decode_string(content[end_pos:], encoding)
                     # check if comment is a key-value pair (used by iTunes)
-                    if fieldname == 'comment' and content_descriptor and value:
+                    if fieldname == "comment" and content_descriptor and value:
                         self._set_custom_field(content_descriptor, value)
                         return parsed_size
                 self._set_field(fieldname, value)
                 return parsed_size
-            if frame_id.startswith(b'W'):  # URL frame, no custom encoding
+            if frame_id.startswith(b"W"):  # URL frame, no custom encoding
                 value = self._decode_string(content)
                 self._set_field(fieldname, value)
                 return parsed_size
@@ -1353,55 +1566,53 @@ class _ID3(TinyTag):
                     end_pos = content_length
                 value = self._decode_string(content[offset:end_pos], encoding)
                 offset = end_pos
-                if fieldname in {'track', 'disc', 'other.movement'}:
-                    if '/' in value:
-                        value, total = value.split('/')[:2]
+                if fieldname in {"track", "disc", "other.movement"}:
+                    if "/" in value:
+                        value, total = value.split("/")[:2]
                         if total.isdecimal():
-                            self._set_field(f'{fieldname}_total', int(total))
+                            self._set_field(f"{fieldname}_total", int(total))
                     if value.isdecimal():
                         self._set_field(fieldname, int(value))
-                elif fieldname == 'genre':
+                elif fieldname == "genre":
                     genre_id = 255
                     # funky: id3v1 genre hidden in a id3v2 field
                     if value.isdecimal():
                         genre_id = int(value)
                     # funkier: the TCO may contain genres in parens, e.g '(13)'
-                    elif value.startswith('('):
-                        end_pos = value.find(')')
+                    elif value.startswith("("):
+                        end_pos = value.find(")")
                         parens_text = value[1:end_pos]
                         if end_pos > 0 and parens_text.isdecimal():
                             genre_id = int(parens_text)
                     if 0 <= genre_id < len(self._ID3V1_GENRES):
                         value = self._ID3V1_GENRES[genre_id]
                     self._set_field(fieldname, value)
-                elif fieldname == 'modern_grouping':
+                elif fieldname == "modern_grouping":
                     self._modern_grouping_values.append(value)
-                elif fieldname == 'legacy_grouping':
+                elif fieldname == "legacy_grouping":
                     self._legacy_grouping_values.append(value)
                 else:
                     self._set_field(fieldname, value)
         elif self._parse_tags and frame_id in self._SYNCED_LYRICS_FRAME_IDS:
             content = fh.read(frame_size)
             lyrics = self._parse_synced_lyrics(content)
-            self._set_other_field('lyrics', lyrics)
+            self._set_other_field("lyrics", lyrics)
         elif self._parse_tags and frame_id in self._CUSTOM_FRAME_IDS:
             # custom fields
             content = fh.read(frame_size)
             encoding = content[0]
-            end_pos = self._find_string_end_pos(
-                content, encoding, start_pos=1)
+            end_pos = self._find_string_end_pos(content, encoding, start_pos=1)
             description = self._decode_string(content[1:end_pos], encoding)
             value = self._decode_string(content[end_pos:], encoding)
             if description and value:
                 self._set_custom_field(description, value)
-        elif self._parse_tags and frame_id == b'PRIV':
+        elif self._parse_tags and frame_id == b"PRIV":
             content = fh.read(frame_size)
             owner_id_end_pos = self._find_string_end_pos(content)
-            owner_id = content[:owner_id_end_pos - 1]
-            if owner_id == b'XMP':
-                value = self._unpad_bytes(
-                    content[owner_id_end_pos:]).decode('utf-8', 'replace')
-                self._set_other_field('xmp', value)
+            owner_id = content[: owner_id_end_pos - 1]
+            if owner_id == b"XMP":
+                value = self._unpad_bytes(content[owner_id_end_pos:]).decode("utf-8", "replace")
+                self._set_other_field("xmp", value)
         elif self._parse_tags and frame_id not in self._IGNORED_FRAME_IDS:
             # unknown, try to add to other dict
             content = fh.read(frame_size)
@@ -1410,9 +1621,7 @@ class _ID3(TinyTag):
                 value = self._decode_string(content[1:], encoding)
             else:
                 value = self._decode_string(content)
-            self._set_field(
-                self._OTHER_PREFIX + frame_id.decode('latin-1').lower(),
-                value)
+            self._set_field(self._OTHER_PREFIX + frame_id.decode("latin-1").lower(), value)
         elif self._load_image and frame_id in self._IMAGE_FRAME_IDS:
             content = fh.read(frame_size)
             field_name, image = self._parse_image(frame_id, content)
@@ -1423,12 +1632,10 @@ class _ID3(TinyTag):
         return parsed_size
 
     @staticmethod
-    def _find_string_end_pos(content: bytes,
-                             encoding: int = 0x00,
-                             start_pos: int = 0) -> int:
+    def _find_string_end_pos(content: bytes, encoding: int = 0x00, start_pos: int = 0) -> int:
         # latin1 and utf-8 are 1 byte
         if encoding == 0x00 or encoding == 0x03:
-            end_pos = content.find(b'\x00', start_pos)
+            end_pos = content.find(b"\x00", start_pos)
             return start_pos if end_pos < 0 else end_pos + 1
         end_pos = -1
         for i in range(start_pos, len(content) - 1, 2):
@@ -1439,24 +1646,23 @@ class _ID3(TinyTag):
 
     def _decode_string(self, value: bytes, encoding: int | None = None) -> str:
         if encoding == 0x00:  # ISO-8859-1 (but allow override)
-            encoding_name = self._default_encoding or 'ISO-8859-1'
+            encoding_name = self._default_encoding or "ISO-8859-1"
         elif encoding == 0x01:  # UTF-16 with BOM
             # read byte order mark to determine endianness
-            encoding_name = (
-                'UTF-16be' if value.startswith(b'\xFE\xFF') else 'UTF-16le')
+            encoding_name = "UTF-16be" if value.startswith(b"\xfe\xff") else "UTF-16le"
             # strip the bom if it exists
-            if value.startswith(b'\xFE\xFF') or value.startswith(b'\xFF\xFE'):
+            if value.startswith(b"\xfe\xff") or value.startswith(b"\xff\xfe"):
                 value = value[2:] if len(value) % 2 == 0 else value[2:-1]
         elif encoding == 0x02:  # UTF-16 without BOM
-            encoding_name = 'UTF-16be'
+            encoding_name = "UTF-16be"
             # strip optional null byte, if byte count uneven
             if len(value) % 2 != 0:
                 value = value[:-1]
         elif encoding == 0x03:  # UTF-8
-            encoding_name = 'UTF-8'
+            encoding_name = "UTF-8"
         else:
-            encoding_name = 'ISO-8859-1'
-        return self._unpad(value.decode(encoding_name, 'replace'))
+            encoding_name = "ISO-8859-1"
+        return self._unpad(value.decode(encoding_name, "replace"))
 
     @staticmethod
     def _unsynchsafe(data: bytes, offset: int = 0) -> int:
@@ -1479,19 +1685,15 @@ class _MPEG(TinyTag):
     # see this page for the magic values used in mp3:
     # http://www.mpgedit.org/mpgedit/mpeg_format/mpeghdr.htm
     _SAMPLE_RATES = (
-        (11025, 12000, 8000),   # MPEG Version 2.5
-        (0, 0, 0),              # reserved
+        (11025, 12000, 8000),  # MPEG Version 2.5
+        (0, 0, 0),  # reserved
         (22050, 24000, 16000),  # MPEG Version 2
         (44100, 48000, 32000),  # MPEG Version 1
     )
-    _V1L1 = (0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416,
-             448, 0)
-    _V1L2 = (0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
-             384, 0)
-    _V1L3 = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256,
-             320, 0)
-    _V2L1 = (0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224,
-             256, 0)
+    _V1L1 = (0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 0)
+    _V1L2 = (0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 0)
+    _V1L3 = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0)
+    _V2L1 = (0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256, 0)
     _V2L2 = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0)
     _V2L3 = _V2L2
     _NONE = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
@@ -1504,9 +1706,9 @@ class _MPEG(TinyTag):
     )
     _SAMPLES_PER_FRAME = (
         # note that layers go from 3 to 1 by design, first layer id is reserved
-        (0, 576, 1152, 384),   # MPEG Version 2.5
-        (0, 0, 0, 0),          # reserved
-        (0, 576, 1152, 384),   # MPEG Version 2
+        (0, 576, 1152, 384),  # MPEG Version 2.5
+        (0, 0, 0, 0),  # reserved
+        (0, 576, 1152, 384),  # MPEG Version 2
         (0, 1152, 1152, 384),  # MPEG Version 1
     )
     _SLOT_SIZES = (
@@ -1527,7 +1729,7 @@ class _MPEG(TinyTag):
         self._end_padding = 0
 
     def _parse(self, fh: BinaryIO) -> None:
-        self.mime_type = 'audio/mpeg'
+        self.mime_type = "audio/mpeg"
         if not self._parse_duration:
             return
         self.is_lossless = False
@@ -1536,7 +1738,7 @@ class _MPEG(TinyTag):
         frame_size_accu = 0
         frames = 0  # count frames for determining mp3 duration
         invalid_frames = 0
-        bitrate_accu = 0    # add up bitrates to find average bitrate to detect
+        bitrate_accu = 0  # add up bitrates to find average bitrate to detect
         last_bitrates: set[int] = set()  # CBR mp3s (many frames with same brs)
         # seek to first position after id3 tag (speedup for large header)
         first_id = None
@@ -1559,12 +1761,18 @@ class _MPEG(TinyTag):
             version_id = (id_byte >> 1) & ((1 << 4) - 1)
             channel_mode = (header[3] >> 6) & ((1 << 2) - 1)
             # check for eleven 1s, validate bitrate and sample rate
-            if (header[0] != 0xFF or (id_byte & 0xE0) != 0xE0
-                    or (first_id is not None and first_id != version_id)
-                    or br_id > 14 or br_id == 0 or sr_id == 3 or layer_id == 0
-                    or mpeg_id == 1):
+            if (
+                header[0] != 0xFF
+                or (id_byte & 0xE0) != 0xE0
+                or (first_id is not None and first_id != version_id)
+                or br_id > 14
+                or br_id == 0
+                or sr_id == 3
+                or layer_id == 0
+                or mpeg_id == 1
+            ):
                 # invalid frame, find next sync header
-                idx = header.find(b'\xFF', 1)
+                idx = header.find(b"\xff", 1)
                 next_offset = header_len
                 if idx != -1:
                     next_offset = idx
@@ -1581,12 +1789,10 @@ class _MPEG(TinyTag):
             samples_pf = self._SAMPLES_PER_FRAME[mpeg_id][layer_id]
             slot_size = self._SLOT_SIZES[layer_id]
             coefficient = (samples_pf // 8 // slot_size) * 1000
-            frame_length = (
-                ((coefficient * frame_br) // samplerate + padding) * slot_size)
+            frame_length = ((coefficient * frame_br) // samplerate + padding) * slot_size
             if first_id is None:
                 first_id = version_id
-                max_estimation_frames = (
-                    (self._MAX_ESTIMATION_SEC * samplerate) // samples_pf)
+                max_estimation_frames = (self._MAX_ESTIMATION_SEC * samplerate) // samples_pf
             # There might be a xing header in the first frame that contains
             # all the info we need, otherwise parse multiple frames to find the
             # accurate average bitrate
@@ -1595,18 +1801,18 @@ class _MPEG(TinyTag):
                 byte_count = 0
                 prev_offset = header_len + audio_offset
                 frame_content = fh.read(min(50, frame_length))  # optimization
-                xing_header_offset = frame_content.find(b'Xing')  # VBR
+                xing_header_offset = frame_content.find(b"Xing")  # VBR
                 if xing_header_offset == -1:
-                    xing_header_offset = frame_content.find(b'Info')  # CBR
+                    xing_header_offset = frame_content.find(b"Info")  # CBR
                 if xing_header_offset != -1:
-                    xframes, byte_count = self._parse_xing_header(
-                        frame_content, xing_header_offset)
+                    xframes, byte_count = self._parse_xing_header(frame_content, xing_header_offset)
                     byte_count -= frame_length  # xing frame doesn't count
                 else:
-                    vbri_header_offset = frame_content.find(b'VBRI')
+                    vbri_header_offset = frame_content.find(b"VBRI")
                     if vbri_header_offset != -1:
                         xframes, byte_count = self._parse_vbri_header(
-                            frame_content, vbri_header_offset)
+                            frame_content, vbri_header_offset
+                        )
                 if xframes > 0 and byte_count > 0:
                     self.duration = dur = xframes * samples_pf / samplerate
                     self.bitrate = byte_count * 8 / dur / 1000
@@ -1620,14 +1826,11 @@ class _MPEG(TinyTag):
                 last_bitrates.add(frame_br)
             frame_size_accu += frame_length
             # if bitrate does not change over time its probably CBR
-            is_cbr = (frames == self._CBR_DETECTION_FRAME_COUNT
-                      and len(last_bitrates) == 1)
+            is_cbr = frames == self._CBR_DETECTION_FRAME_COUNT and len(last_bitrates) == 1
             if frames == max_estimation_frames or is_cbr:
                 # try to estimate duration
-                stream_size = (
-                    self.filesize - audio_offset - self._end_padding)
-                est_frame_count = int(
-                    stream_size / (frame_size_accu / frames) + 0.5)
+                stream_size = self.filesize - audio_offset - self._end_padding
+                est_frame_count = int(stream_size / (frame_size_accu / frames) + 0.5)
                 samples = est_frame_count * samples_pf
                 self.duration = samples / samplerate
                 self.bitrate = bitrate_accu / frames
@@ -1643,14 +1846,14 @@ class _MPEG(TinyTag):
     def _parse_xing_header(content: bytes, offset: int) -> tuple[int, int]:
         # see: http://www.mp3-tech.org/programmer/sources/vbrheadersdk.zip
         offset += 4  # skip header ID
-        header_flags = unpack_from('>i', content, offset)[0]
+        header_flags = unpack_from(">i", content, offset)[0]
         offset += 4
         frames = byte_count = 0
         if header_flags & 1:  # FRAMES FLAG
-            frames = unpack_from('>i', content, offset)[0]
+            frames = unpack_from(">i", content, offset)[0]
             offset += 4
         if header_flags & 2:  # BYTES FLAG
-            byte_count = unpack_from('>i', content, offset)[0]
+            byte_count = unpack_from(">i", content, offset)[0]
             offset += 4
         return frames, byte_count
 
@@ -1658,9 +1861,9 @@ class _MPEG(TinyTag):
     def _parse_vbri_header(content: bytes, offset: int) -> tuple[int, int]:
         # https://teslabs.com/openplayer/docs/docs/specs/mp3_structure2.pdf
         offset += 10
-        byte_count = unpack_from('>I', content, offset)[0]
+        byte_count = unpack_from(">I", content, offset)[0]
         offset += 4
-        frames = unpack_from('>I', content, offset)[0]
+        frames = unpack_from(">I", content, offset)[0]
         offset += 4
         return frames, byte_count
 
@@ -1669,52 +1872,52 @@ class _Ogg(TinyTag):
     """OGG Parser."""
 
     _VORBIS_MAPPING = {
-        'album': 'album',
-        'albumartist': 'albumartist',
-        'title': 'title',
-        'artist': 'artist',
-        'artists': 'artist',
-        'author': 'artist',
-        'date': 'year',
-        'tracknumber': 'track',
-        'tracktotal': 'track_total',
-        'totaltracks': 'track_total',
-        'discnumber': 'disc',
-        'disctotal': 'disc_total',
-        'totaldiscs': 'disc_total',
-        'genre': 'genre',
-        'description': 'comment',
-        'comment': 'comment',
-        'comments': 'comment',
-        'composer': 'composer',
-        'bpm': 'other.bpm',
-        'copyright': 'other.copyright',
-        'isrc': 'other.isrc',
-        'lyrics': 'other.lyrics',
-        'unsyncedlyrics': 'other.lyrics',
-        'publisher': 'other.publisher',
-        'language': 'other.language',
-        'director': 'other.director',
-        'website': 'other.url',
-        'conductor': 'other.conductor',
-        'lyricist': 'other.lyricist',
-        'discsubtitle': 'other.set_subtitle',
-        'setsubtitle': 'other.set_subtitle',
-        'initialkey': 'other.initial_key',
-        'key': 'other.initial_key',
-        'encodedby': 'other.encoded_by',
-        'encodersettings': 'other.encoder_settings',
-        'media': 'other.media',
-        'license': 'other.license',
-        'barcode': 'other.barcode',
-        'catalognumber': 'other.catalog_number',
-        'movementname': 'other.movement_name',
-        'movement': 'other.movement',
-        'movementtotal': 'other.movement_total',
-        'showmovement': 'other.show_movement',
-        'grouping': 'other.grouping',
-        'contentgroup': 'other.grouping',
-        'work': 'other.work'
+        "album": "album",
+        "albumartist": "albumartist",
+        "title": "title",
+        "artist": "artist",
+        "artists": "artist",
+        "author": "artist",
+        "date": "year",
+        "tracknumber": "track",
+        "tracktotal": "track_total",
+        "totaltracks": "track_total",
+        "discnumber": "disc",
+        "disctotal": "disc_total",
+        "totaldiscs": "disc_total",
+        "genre": "genre",
+        "description": "comment",
+        "comment": "comment",
+        "comments": "comment",
+        "composer": "composer",
+        "bpm": "other.bpm",
+        "copyright": "other.copyright",
+        "isrc": "other.isrc",
+        "lyrics": "other.lyrics",
+        "unsyncedlyrics": "other.lyrics",
+        "publisher": "other.publisher",
+        "language": "other.language",
+        "director": "other.director",
+        "website": "other.url",
+        "conductor": "other.conductor",
+        "lyricist": "other.lyricist",
+        "discsubtitle": "other.set_subtitle",
+        "setsubtitle": "other.set_subtitle",
+        "initialkey": "other.initial_key",
+        "key": "other.initial_key",
+        "encodedby": "other.encoded_by",
+        "encodersettings": "other.encoder_settings",
+        "media": "other.media",
+        "license": "other.license",
+        "barcode": "other.barcode",
+        "catalognumber": "other.catalog_number",
+        "movementname": "other.movement_name",
+        "movement": "other.movement",
+        "movementtotal": "other.movement_total",
+        "showmovement": "other.show_movement",
+        "grouping": "other.grouping",
+        "contentgroup": "other.grouping",
+        "work": "other.work",
     }
 
     def __init__(self) -> None:
@@ -1729,10 +1932,10 @@ class _Ogg(TinyTag):
         check_speex_second_packet = False
         preskip = 0  # number of samples to skip in opus stream
         for packet, serial in self._parse_pages(fh):
-            if packet.startswith(b'\x01vorbis'):
+            if packet.startswith(b"\x01vorbis"):
                 if self._parse_duration:
-                    channels, samplerate = unpack_from('<Bi', packet, 11)
-                    bitrate = unpack_from('<i', packet, 20)[0]
+                    channels, samplerate = unpack_from("<Bi", packet, 11)
+                    bitrate = unpack_from("<i", packet, 20)[0]
                     if channels > 0:
                         self.channels = channels
                     if samplerate > 0:
@@ -1743,17 +1946,17 @@ class _Ogg(TinyTag):
                     self.is_lossless = False
                     self._granule_pos_serial = serial
                     self._duration_parsed = True
-            elif packet.startswith(b'\x03vorbis'):
+            elif packet.startswith(b"\x03vorbis"):
                 if self._parse_tags:
                     walker = BytesIO(packet)
                     walker.seek(7)  # jump over header name
                     self._set_vorbis_comment_fields(walker)
                     self._tags_parsed = True
-            elif packet.startswith(b'OpusHead'):
+            elif packet.startswith(b"OpusHead"):
                 if self._parse_duration:  # parse opus header
                     # https://www.videolan.org/developers/vlc/modules/codec/opus_header.c
                     # https://mf4.xiph.org/jenkins/view/opus/job/opusfile-unix/ws/doc/html/structOpusHead.html
-                    version, channels, preskip = unpack_from('<BBH', packet, 8)
+                    version, channels, preskip = unpack_from("<BBH", packet, 8)
                     if (version & 0xF0) == 0:  # only major version 0 supported
                         if channels > 0:
                             self.channels = channels
@@ -1762,14 +1965,14 @@ class _Ogg(TinyTag):
                     self.is_lossless = False
                     self._duration_parsed = True
                     self._granule_pos_serial = serial
-            elif packet.startswith(b'OpusTags'):
+            elif packet.startswith(b"OpusTags"):
                 if self._parse_tags:  # parse opus metadata:
                     walker = BytesIO(packet)
                     walker.seek(8)  # jump over header name
                     self._set_vorbis_comment_fields(walker)
                     self._tags_parsed = True
                 self._audio_size_serial = serial
-            elif packet.startswith(b'\x7FFLAC'):
+            elif packet.startswith(b"\x7fFLAC"):
                 # https://xiph.org/flac/ogg_mapping.html
                 walker = BytesIO(packet)
                 # jump over header name, version and number of headers
@@ -1779,9 +1982,7 @@ class _Ogg(TinyTag):
                 flactag.filename = self.filename
                 flactag.filesize = self.filesize
                 flactag._filehandler = walker
-                flactag._load(
-                    tags=False, duration=self._parse_duration,
-                    image=self._load_image)
+                flactag._load(tags=False, duration=self._parse_duration, image=self._load_image)
                 self._update(flactag)
                 if self._parse_duration:
                     self.mime_type = 'audio/ogg; codecs="flac"'
@@ -1793,17 +1994,17 @@ class _Ogg(TinyTag):
                 if self._parse_tags:
                     walker = BytesIO(packet)
                     meta_header = walker.read(4)
-                    block_type = meta_header[0] & 0x7f
+                    block_type = meta_header[0] & 0x7F
                     # pylint: disable=protected-access
                     if block_type == _Flac._VORBIS_COMMENT:
                         self._set_vorbis_comment_fields(walker)
                     self._tags_parsed = True
                 check_flac_second_packet = False
-            elif packet.startswith(b'Speex   '):
+            elif packet.startswith(b"Speex   "):
                 # https://speex.org/docs/manual/speex-manual/node8.html
                 if self._parse_duration:
-                    samplerate = unpack_from('<i', packet, 36)[0]
-                    channels, bitrate = unpack_from('<ii', packet, 48)
+                    samplerate = unpack_from("<i", packet, 36)[0]
+                    channels, bitrate = unpack_from("<ii", packet, 48)
                     if samplerate > 0:
                         self.samplerate = samplerate
                     if channels > 0:
@@ -1828,38 +2029,33 @@ class _Ogg(TinyTag):
                 break
         if self.duration is not None or not self.samplerate:
             return  # either ogg flac or invalid file
-        self.duration = max(
-            (self._granule_pos - preskip) / self.samplerate, 0
-        )
+        self.duration = max((self._granule_pos - preskip) / self.samplerate, 0)
         if self._audio_size and self.duration:  # opus file
             self.bitrate = self._audio_size * 8 / self.duration / 1000
 
     @classmethod
     def _parse_vorbis_comment(
-        cls,
-        fh: BinaryIO,
-        load_image: bool = False,
-        read_data: bool = True
+        cls, fh: BinaryIO, load_image: bool = False, read_data: bool = True
     ) -> Iterator[tuple[str, str | int | Image]]:
         # for the spec, see: http://xiph.org/vorbis/doc/v-comment.html
         # discnumber tag based on: https://en.wikipedia.org/wiki/Vorbis_comment
         # https://sno.phy.queensu.ca/~phil/exiftool/TagNames/Vorbis.html
-        vendor_length = unpack('<I', fh.read(4))[0]
+        vendor_length = unpack("<I", fh.read(4))[0]
         fh.seek(vendor_length, SEEK_CUR)  # jump over vendor
-        elements = unpack('<I', fh.read(4))[0]
+        elements = unpack("<I", fh.read(4))[0]
         for _i in range(elements):
-            length = unpack('<I', fh.read(4))[0]
+            length = unpack("<I", fh.read(4))[0]
             if not read_data:
                 fh.seek(length, SEEK_CUR)
                 continue
-            keyvalpair = fh.read(length).decode('utf-8', 'replace')
-            if '=' in keyvalpair:
-                key, value = keyvalpair.split('=', 1)
+            keyvalpair = fh.read(length).decode("utf-8", "replace")
+            if "=" in keyvalpair:
+                key, value = keyvalpair.split("=", 1)
                 key_lower = key.lower()
                 if key_lower == "metadata_block_picture":
                     if load_image:
                         if _DEBUG:
-                            print('Found Vorbis Image', key, value[:64])
+                            print("Found Vorbis Image", key, value[:64])
                         # pylint: disable=protected-access
                         result = _Flac._parse_image(BytesIO(a2b_base64(value)))
                         if result is not None:
@@ -1867,25 +2063,20 @@ class _Ogg(TinyTag):
                             yield fieldname, fieldvalue
                 else:
                     if _DEBUG:
-                        print('Found Vorbis Comment', key, value[:64])
-                    fieldname = cls._VORBIS_MAPPING.get(
-                        key_lower, cls._OTHER_PREFIX + key_lower)
-                    if fieldname in {
-                        'track', 'disc', 'track_total', 'disc_total'
-                    }:
-                        if fieldname in {'track', 'disc'} and '/' in value:
-                            value, total = value.split('/')[:2]
+                        print("Found Vorbis Comment", key, value[:64])
+                    fieldname = cls._VORBIS_MAPPING.get(key_lower, cls._OTHER_PREFIX + key_lower)
+                    if fieldname in {"track", "disc", "track_total", "disc_total"}:
+                        if fieldname in {"track", "disc"} and "/" in value:
+                            value, total = value.split("/")[:2]
                             if total.isdecimal():
-                                yield f'{fieldname}_total', int(total)
+                                yield f"{fieldname}_total", int(total)
                         if value.isdecimal():
                             yield fieldname, int(value)
                     else:
                         yield fieldname, value
 
     def _set_vorbis_comment_fields(self, fh: BinaryIO) -> None:
-        for fieldname, value in self._parse_vorbis_comment(
-            fh, self._load_image
-        ):
+        for fieldname, value in self._parse_vorbis_comment(fh, self._load_image):
             if isinstance(value, Image):
                 self.images._set_field(fieldname, value)
                 continue
@@ -1898,19 +2089,18 @@ class _Ogg(TinyTag):
         last_audio_size = 0
         header_len = 27
         page_header = fh.read(header_len)  # read ogg page header
-        if (not page_header.startswith(b'OggS')
-                or not page_header.startswith(b'\x00', 4)):
-            raise ParseError('Invalid OGG header')
-        self.mime_type = 'audio/ogg'
+        if not page_header.startswith(b"OggS") or not page_header.startswith(b"\x00", 4):
+            raise ParseError("Invalid OGG header")
+        self.mime_type = "audio/ogg"
         while len(page_header) == header_len:
             version = page_header[4]
-            if not page_header.startswith(b'OggS') or version != 0:
+            if not page_header.startswith(b"OggS") or version != 0:
                 # Garbage found after parsing a valid page
                 break
             # https://xiph.org/ogg/doc/framing.html
             header_type = page_header[5]
             eos = header_type & 0x04
-            granule_pos, serial = unpack_from('<qI', page_header, 6)
+            granule_pos, serial = unpack_from("<qI", page_header, 6)
             if serial not in packets:
                 packets[serial] = bytearray()
             packet_data = packets[serial]
@@ -1956,65 +2146,64 @@ class _Wave(TinyTag):
     """
 
     _RIFF_MAPPING = {
-        b'INAM': 'title',
-        b'TITL': 'title',
-        b'IPRD': 'album',
-        b'IART': 'artist',
-        b'IBPM': 'other.bpm',
-        b'ICMT': 'comment',
-        b'IMUS': 'composer',
-        b'ICOP': 'other.copyright',
-        b'ICRD': 'year',
-        b'IGNR': 'genre',
-        b'ILNG': 'other.language',
-        b'ISRC': 'other.isrc',
-        b'IPUB': 'other.publisher',
-        b'IPRT': 'track',
-        b'ITRK': 'track',
-        b'TRCK': 'track',
-        b'IBSU': 'other.url',
-        b'YEAR': 'year',
-        b'IWRI': 'other.lyricist',
-        b'IENC': 'other.encoded_by',
-        b'IMED': 'other.media',
+        b"INAM": "title",
+        b"TITL": "title",
+        b"IPRD": "album",
+        b"IART": "artist",
+        b"IBPM": "other.bpm",
+        b"ICMT": "comment",
+        b"IMUS": "composer",
+        b"ICOP": "other.copyright",
+        b"ICRD": "year",
+        b"IGNR": "genre",
+        b"ILNG": "other.language",
+        b"ISRC": "other.isrc",
+        b"IPUB": "other.publisher",
+        b"IPRT": "track",
+        b"ITRK": "track",
+        b"TRCK": "track",
+        b"IBSU": "other.url",
+        b"YEAR": "year",
+        b"IWRI": "other.lyricist",
+        b"IENC": "other.encoded_by",
+        b"IMED": "other.media",
     }
     _UNCOMPRESSED_FORMATS = {
         0x01,  # PCM
         0x03,  # IEEE Float
     }
     _LOSSLESS_FORMATS = {
-        0x01,    # PCM
-        0x03,    # IEEE Float
-        0x163,   # WMA Lossless
-        0x8ae,   # ClearJump LiteWave (lossless)
+        0x01,  # PCM
+        0x03,  # IEEE Float
+        0x163,  # WMA Lossless
+        0x8AE,  # ClearJump LiteWave (lossless)
         0x1971,  # Sonic Foundry LOSSLESS
-        0xf1ac,  # FLAC
+        0xF1AC,  # FLAC
     }
 
     def _parse(self, fh: BinaryIO) -> None:
         # http://www-mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/WAVE.html
         # https://en.wikipedia.org/wiki/WAV
         header = fh.read(12)
-        if not header.startswith(b'RIFF') or not header.startswith(b'WAVE', 8):
-            raise ParseError('Invalid WAV header')
-        self.mime_type = 'audio/wav'
+        if not header.startswith(b"RIFF") or not header.startswith(b"WAVE", 8):
+            raise ParseError("Invalid WAV header")
+        self.mime_type = "audio/wav"
         block_align = 0
         audio_size = 0
         num_samples = 0
         header_len = 8
         chunk_header = fh.read(header_len)
         while len(chunk_header) == header_len:
-            subchunk_size = unpack_from('<I', chunk_header, 4)[0]
+            subchunk_size = unpack_from("<I", chunk_header, 4)[0]
             subchunk_size_unpadded = subchunk_size
             # IFF chunks are padded to an even number of bytes
             subchunk_size += subchunk_size % 2
-            if self._parse_duration and chunk_header.startswith(b'fmt '):
+            if self._parse_duration and chunk_header.startswith(b"fmt "):
                 chunk = fh.read(subchunk_size)
-                format_tag, channels, samplerate = unpack_from(
-                    '<HHI', chunk)
-                block_align, bitdepth = unpack_from('<HH', chunk, 12)
+                format_tag, channels, samplerate = unpack_from("<HHI", chunk)
+                block_align, bitdepth = unpack_from("<HH", chunk, 12)
                 if format_tag == 0xFFFE:  # Extensible, read subformat
-                    format_tag = unpack_from('<H', chunk, 24)[0]
+                    format_tag = unpack_from("<H", chunk, 24)[0]
                 if channels > 0:
                     self.channels = channels
                 if samplerate > 0:
@@ -2024,38 +2213,35 @@ class _Wave(TinyTag):
                 if format_tag:
                     self.mime_type = f'audio/wav; codecs="{format_tag:X}"'
                     self.is_lossless = format_tag in self._LOSSLESS_FORMATS
-            elif self._parse_duration and chunk_header.startswith(b'data'):
+            elif self._parse_duration and chunk_header.startswith(b"data"):
                 audio_size = subchunk_size_unpadded
                 fh.seek(subchunk_size, SEEK_CUR)
-            elif self._parse_duration and chunk_header.startswith(b'fact'):
+            elif self._parse_duration and chunk_header.startswith(b"fact"):
                 chunk = fh.read(subchunk_size)
-                num_samples = unpack_from('<I', chunk)[0]
-            elif self._parse_tags and chunk_header.startswith(b'LIST'):
+                num_samples = unpack_from("<I", chunk)[0]
+            elif self._parse_tags and chunk_header.startswith(b"LIST"):
                 chunk = fh.read(subchunk_size)
-                if chunk.startswith(b'INFO'):
+                if chunk.startswith(b"INFO"):
                     walker = BytesIO(chunk)
                     walker.seek(4)  # skip header
                     field = walker.read(4)
                     while len(field) == 4:
-                        data_length = unpack('<I', walker.read(4))[0]
+                        data_length = unpack("<I", walker.read(4))[0]
                         # IFF chunks are padded to an even size
                         data_length += data_length % 2
                         data = self._unpad_bytes(walker.read(data_length))
                         if field in self._RIFF_MAPPING:
                             fieldname = self._RIFF_MAPPING[field]
                         else:
-                            fieldname = (
-                                self._OTHER_PREFIX
-                                + field.decode('latin-1')).lower()
-                        value = data.decode('utf-8', 'replace')
-                        if fieldname == 'track':
+                            fieldname = (self._OTHER_PREFIX + field.decode("latin-1")).lower()
+                        value = data.decode("utf-8", "replace")
+                        if fieldname == "track":
                             if value.isdecimal():
                                 self._set_field(fieldname, int(value))
                         else:
                             self._set_field(fieldname, value)
                         field = walker.read(4)
-            elif (self._parse_tags
-                    and chunk_header.startswith((b'id3 ', b'ID3 '))):
+            elif self._parse_tags and chunk_header.startswith((b"id3 ", b"ID3 ")):
                 # pylint: disable=protected-access
                 id3 = _ID3()
                 id3.filename = self.filename
@@ -2064,10 +2250,10 @@ class _Wave(TinyTag):
                 id3._only_id3 = True
                 id3._load(tags=True, duration=False, image=self._load_image)
                 self._update(id3)
-            elif self._parse_tags and chunk_header.startswith(b'_PMX'):
+            elif self._parse_tags and chunk_header.startswith(b"_PMX"):
                 chunk = self._unpad_bytes(fh.read(subchunk_size))
-                value = chunk.decode('utf-8', 'replace')
-                self._set_other_field('xmp', value)
+                value = chunk.decode("utf-8", "replace")
+                self._set_other_field("xmp", value)
             else:  # some other chunk, just skip the data
                 fh.seek(subchunk_size, SEEK_CUR)
             chunk_header = fh.read(header_len)
@@ -2095,21 +2281,20 @@ class _Flac(TinyTag):
 
     def _parse(self, fh: BinaryIO) -> None:
         header = fh.read(4)
-        if not header.startswith(b'fLaC'):
-            raise ParseError('Invalid FLAC header')
+        if not header.startswith(b"fLaC"):
+            raise ParseError("Invalid FLAC header")
         # for spec, see https://xiph.org/flac/ogg_mapping.html
-        self.mime_type = 'audio/flac'
+        self.mime_type = "audio/flac"
         found_streaminfo = False
         header_len = 4
         block_header = fh.read(header_len)
         while len(block_header) == header_len:
-            block_type = block_header[0] & 0x7f
+            block_type = block_header[0] & 0x7F
             is_last_block = bool(block_header[0] & 0x80)
-            is_streaminfo_block = (block_type == self._STREAMINFO)
-            size = int.from_bytes(block_header[1:], 'big')
+            is_streaminfo_block = block_type == self._STREAMINFO
+            size = int.from_bytes(block_header[1:], "big")
             # http://xiph.org/flac/format.html#metadata_block_streaminfo
-            if (self._parse_duration and is_streaminfo_block
-                    and not found_streaminfo):
+            if self._parse_duration and is_streaminfo_block and not found_streaminfo:
                 head = fh.read(size)
                 # From the xiph documentation:
                 # py | <bits>
@@ -2145,9 +2330,7 @@ class _Flac(TinyTag):
                 # Vorbis comment blocks. Attempt to parse the block as usual
                 # to find the actual size.
                 # pylint: disable=protected-access
-                for fieldname, value in _Ogg._parse_vorbis_comment(
-                    fh, read_data=self._parse_tags
-                ):
+                for fieldname, value in _Ogg._parse_vorbis_comment(fh, read_data=self._parse_tags):
                     if not isinstance(value, Image):
                         self._set_field(fieldname, value)
             elif block_type == self._PICTURE:
@@ -2178,30 +2361,27 @@ class _Flac(TinyTag):
         self._tags_parsed = self._parse_tags
 
     @classmethod
-    def _parse_image(cls,
-                     fh: BinaryIO,
-                     read_data: bool = True) -> tuple[str, Image] | None:
+    def _parse_image(cls, fh: BinaryIO, read_data: bool = True) -> tuple[str, Image] | None:
         # https://xiph.org/flac/format.html#metadata_block_picture
         mime_type = None
-        pic_type, mime_type_len = unpack('>II', fh.read(8))
+        pic_type, mime_type_len = unpack(">II", fh.read(8))
         if read_data:
-            mime_type = fh.read(mime_type_len).decode('utf-8', 'replace')
+            mime_type = fh.read(mime_type_len).decode("utf-8", "replace")
         else:
             fh.seek(mime_type_len, SEEK_CUR)
         description = None
-        description_len = unpack('>I', fh.read(4))[0]
+        description_len = unpack(">I", fh.read(4))[0]
         if read_data:
-            description = fh.read(description_len).decode('utf-8', 'replace')
+            description = fh.read(description_len).decode("utf-8", "replace")
         else:
             fh.seek(description_len, SEEK_CUR)
         fh.seek(16, SEEK_CUR)  # jump over width, height, depth, colors
-        pic_len = unpack('>I', fh.read(4))[0]
+        pic_len = unpack(">I", fh.read(4))[0]
         if not read_data:
             fh.seek(pic_len, SEEK_CUR)
             return None
         # pylint: disable=protected-access
-        return _ID3._create_tag_image(
-            fh.read(pic_len), pic_type, mime_type, description)
+        return _ID3._create_tag_image(fh.read(pic_len), pic_type, mime_type, description)
 
 
 class _ASF(TinyTag):
@@ -2212,160 +2392,131 @@ class _ASF(TinyTag):
     """
 
     _ASF_MAPPING = {
-        'Title': 'title',
-        'Author': 'artist',
-        'Description': 'comment',
-        'Copyright': 'other.copyright',
-        'WM/ARTISTS': 'artist',
-        'WM/TrackNumber': 'track',
-        'WM/PartOfSet': 'disc',
-        'WM/Year': 'year',
-        'WM/AlbumArtist': 'albumartist',
-        'WM/Genre': 'genre',
-        'WM/AlbumTitle': 'album',
-        'WM/Composer': 'composer',
-        'WM/Publisher': 'other.publisher',
-        'WM/BeatsPerMinute': 'other.bpm',
-        'WM/InitialKey': 'other.initial_key',
-        'WM/Lyrics': 'other.lyrics',
-        'WM/Language': 'other.language',
-        'WM/Director': 'other.director',
-        'WM/AuthorURL': 'other.url',
-        'WM/ISRC': 'other.isrc',
-        'WM/Conductor': 'other.conductor',
-        'WM/Writer': 'other.lyricist',
-        'WM/SetSubTitle': 'other.set_subtitle',
-        'WM/EncodedBy': 'other.encoded_by',
-        'WM/EncodingSettings': 'other.encoder_settings',
-        'WM/Media': 'other.media',
-        'WM/Barcode': 'other.barcode',
-        'WM/CatalogNo': 'other.catalog_number',
-        'WM/ContentGroupDescription': 'other.grouping',
-        'WM/Work': 'other.work'
+        "Title": "title",
+        "Author": "artist",
+        "Description": "comment",
+        "Copyright": "other.copyright",
+        "WM/ARTISTS": "artist",
+        "WM/TrackNumber": "track",
+        "WM/PartOfSet": "disc",
+        "WM/Year": "year",
+        "WM/AlbumArtist": "albumartist",
+        "WM/Genre": "genre",
+        "WM/AlbumTitle": "album",
+        "WM/Composer": "composer",
+        "WM/Publisher": "other.publisher",
+        "WM/BeatsPerMinute": "other.bpm",
+        "WM/InitialKey": "other.initial_key",
+        "WM/Lyrics": "other.lyrics",
+        "WM/Language": "other.language",
+        "WM/Director": "other.director",
+        "WM/AuthorURL": "other.url",
+        "WM/ISRC": "other.isrc",
+        "WM/Conductor": "other.conductor",
+        "WM/Writer": "other.lyricist",
+        "WM/SetSubTitle": "other.set_subtitle",
+        "WM/EncodedBy": "other.encoded_by",
+        "WM/EncodingSettings": "other.encoder_settings",
+        "WM/Media": "other.media",
+        "WM/Barcode": "other.barcode",
+        "WM/CatalogNo": "other.catalog_number",
+        "WM/ContentGroupDescription": "other.grouping",
+        "WM/Work": "other.work",
     }
-    _UNPACK_FORMATS = {
-        1: '<B',
-        2: '<H',
-        4: '<I',
-        8: '<Q'
-    }
-    _ASF_CONTENT_DESC = (
-        b'\x33\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C'
-    )
-    _ASF_EXT_CONTENT_DESC = (
-        b'\x40\xA4\xD0\xD2\x07\xE3\xD2\x11\x97\xF0\x00\xA0\xC9\x5E\xA8\x50'
-    )
-    _ASF_FILE_PROP = (
-        b'\xA1\xDC\xAB\x8C\x47\xA9\xCF\x11\x8E\xE4\x00\xC0\x0C\x20\x53\x65'
-    )
-    _ASF_STREAM_PROPS = (
-        b'\x91\x07\xDC\xB7\xB7\xA9\xCF\x11\x8E\xE6\x00\xC0\x0C\x20\x53\x65'
-    )
+    _UNPACK_FORMATS = {1: "<B", 2: "<H", 4: "<I", 8: "<Q"}
+    _ASF_CONTENT_DESC = b"\x33\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c"
+    _ASF_EXT_CONTENT_DESC = b"\x40\xa4\xd0\xd2\x07\xe3\xd2\x11\x97\xf0\x00\xa0\xc9\x5e\xa8\x50"
+    _ASF_FILE_PROP = b"\xa1\xdc\xab\x8c\x47\xa9\xcf\x11\x8e\xe4\x00\xc0\x0c\x20\x53\x65"
+    _ASF_STREAM_PROPS = b"\x91\x07\xdc\xb7\xb7\xa9\xcf\x11\x8e\xe6\x00\xc0\x0c\x20\x53\x65"
     _STREAM_TYPE_ASF_AUDIO_MEDIA = (
-        b'\x40\x9E\x69\xF8\x4D\x5B\xCF\x11\xA8\xFD\x00\x80\x5F\x5C\x44\x2B'
+        b"\x40\x9e\x69\xf8\x4d\x5b\xcf\x11\xa8\xfd\x00\x80\x5f\x5c\x44\x2b"
     )
-    _ASF_HEADER_EXTENSION = (
-        b'\xB5\x03\xBf\x5F\x2E\xA9\xCF\x11\x8E\xE3\x00\xC0\x0C\x20\x53\x65'
-    )
-    _ASF_METADATA = (
-        b'\xEA\xCB\xF8\xC5\xAF\x5B\x77\x48\x84\x67\xAA\x8C\x44\xFA\x4C\xCA'
-    )
-    _ASF_METADATA_LIBRARY = (
-        b'\x94\x1c\x23\x44\x98\x94\xd1\x49\xa1\x41\x1d\x13\x4E\x45\x70\x54'
-    )
-    _XMP_METADATA = (
-        b'\xCB\xCF\x7A\xBE\xA9\x97\xE8\x42\x9C\x71\x99\x94\x91\xE3\xAF\xAC'
-    )
+    _ASF_HEADER_EXTENSION = b"\xb5\x03\xbf\x5f\x2e\xa9\xcf\x11\x8e\xe3\x00\xc0\x0c\x20\x53\x65"
+    _ASF_METADATA = b"\xea\xcb\xf8\xc5\xaf\x5b\x77\x48\x84\x67\xaa\x8c\x44\xfa\x4c\xca"
+    _ASF_METADATA_LIBRARY = b"\x94\x1c\x23\x44\x98\x94\xd1\x49\xa1\x41\x1d\x13\x4e\x45\x70\x54"
+    _XMP_METADATA = b"\xcb\xcf\x7a\xbe\xa9\x97\xe8\x42\x9c\x71\x99\x94\x91\xe3\xaf\xac"
 
     def _parse(self, fh: BinaryIO) -> None:
         # http://www.garykessler.net/library/file_sigs.html
         # http://web.archive.org/web/20131203084402/http://msdn.microsoft.com/en-us/library/bb643323.aspx#_Toc521913958
         header = fh.read(30)
-        if (not header.startswith(
-            b'\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C'
-        ) or not header.startswith(b'\x02', 29)):
-            raise ParseError('Invalid WMA header')
-        self.mime_type = 'application/vnd.ms-asf'
+        if not header.startswith(
+            b"\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c"
+        ) or not header.startswith(b"\x02", 29):
+            raise ParseError("Invalid WMA header")
+        self.mime_type = "application/vnd.ms-asf"
         header_len = 24
         object_header = fh.read(header_len)
         while len(object_header) == header_len:
-            object_size = unpack_from('<Q', object_header, 16)[0]
+            object_size = unpack_from("<Q", object_header, 16)[0]
             if object_size < header_len:
                 break
             object_size -= header_len
-            if (self._parse_tags
-                    and object_header.startswith(self._ASF_CONTENT_DESC)):
+            if self._parse_tags and object_header.startswith(self._ASF_CONTENT_DESC):
                 walker = BytesIO(fh.read(object_size))
-                (title_length, author_length,
-                 copyright_length, description_length,
-                 rating_length) = unpack('<5H', walker.read(10))
+                (
+                    title_length,
+                    author_length,
+                    copyright_length,
+                    description_length,
+                    rating_length,
+                ) = unpack("<5H", walker.read(10))
                 data_blocks = {
-                    'title': title_length,
-                    'artist': author_length,
-                    'other.copyright': copyright_length,
-                    'comment': description_length,
-                    '_rating': rating_length,
+                    "title": title_length,
+                    "artist": author_length,
+                    "other.copyright": copyright_length,
+                    "comment": description_length,
+                    "_rating": rating_length,
                 }
                 for i_field_name, length in data_blocks.items():
-                    value = self._unpad(
-                        walker.read(length).decode('utf-16', 'replace'))
-                    if not i_field_name.startswith('_') and value:
+                    value = self._unpad(walker.read(length).decode("utf-16", "replace"))
+                    if not i_field_name.startswith("_") and value:
                         self._set_field(i_field_name, value)
-            elif (self._parse_tags
-                    and object_header.startswith(self._ASF_EXT_CONTENT_DESC)):
+            elif self._parse_tags and object_header.startswith(self._ASF_EXT_CONTENT_DESC):
                 # http://web.archive.org/web/20131203084402/http://msdn.microsoft.com/en-us/library/bb643323.aspx#_Toc509555195
                 walker = BytesIO(fh.read(object_size))
-                descriptor_count = unpack('<H', walker.read(2))[0]
+                descriptor_count = unpack("<H", walker.read(2))[0]
                 for _ in range(descriptor_count):
-                    name_len = unpack('<H', walker.read(2))[0]
-                    name = self._unpad(
-                        walker.read(name_len).decode('utf-16', 'replace'))
-                    value_type, value_len = unpack('<HH', walker.read(4))
+                    name_len = unpack("<H", walker.read(2))[0]
+                    name = self._unpad(walker.read(name_len).decode("utf-16", "replace"))
+                    value_type, value_len = unpack("<HH", walker.read(4))
                     self._parse_value(walker, name, value_type, value_len)
-            elif (self._parse_tags
-                    and object_header.startswith(self._ASF_HEADER_EXTENSION)):
+            elif self._parse_tags and object_header.startswith(self._ASF_HEADER_EXTENSION):
                 offset = fh.seek(18, SEEK_CUR)  # skip reserved fields
-                data_size = unpack('<I', fh.read(4))[0]
+                data_size = unpack("<I", fh.read(4))[0]
                 offset += 4
                 end_offset = offset + data_size
                 while offset < end_offset:
                     subheader = fh.read(header_len)
                     offset += len(subheader)
-                    sub_size = max(
-                        unpack_from('<Q', subheader, 16)[0] - header_len, 0)
-                    if subheader.startswith(
-                        (self._ASF_METADATA, self._ASF_METADATA_LIBRARY)
-                    ):
+                    sub_size = max(unpack_from("<Q", subheader, 16)[0] - header_len, 0)
+                    if subheader.startswith((self._ASF_METADATA, self._ASF_METADATA_LIBRARY)):
                         content = fh.read(sub_size)
                         walker = BytesIO(content)
                         offset += len(content)
-                        descriptor_count = unpack('<H', walker.read(2))[0]
+                        descriptor_count = unpack("<H", walker.read(2))[0]
                         for _ in range(descriptor_count):
                             walker.seek(4, SEEK_CUR)  # skip lang, stream num
-                            name_len = unpack('<H', walker.read(2))[0]
-                            value_type = unpack('<H', walker.read(2))[0]
-                            value_len = unpack('<I', walker.read(4))[0]
-                            name = self._unpad(
-                                walker.read(name_len)
-                                .decode('utf-16', 'replace'))
-                            self._parse_value(
-                                walker, name, value_type, value_len)
+                            name_len = unpack("<H", walker.read(2))[0]
+                            value_type = unpack("<H", walker.read(2))[0]
+                            value_len = unpack("<I", walker.read(4))[0]
+                            name = self._unpad(walker.read(name_len).decode("utf-16", "replace"))
+                            self._parse_value(walker, name, value_type, value_len)
                     else:
                         offset = fh.seek(sub_size, SEEK_CUR)
-            elif (self._parse_duration
-                    and object_header.startswith(self._ASF_FILE_PROP)):
+            elif self._parse_duration and object_header.startswith(self._ASF_FILE_PROP):
                 data = fh.read(object_size)
-                play_duration = unpack_from('<Q', data, 40)[0] / 10000000
-                preroll = unpack_from('<Q', data, 56)[0] / 1000
+                play_duration = unpack_from("<Q", data, 40)[0] / 10000000
+                preroll = unpack_from("<Q", data, 56)[0] / 1000
                 # subtract the preroll to get the actual duration
                 self.duration = max(play_duration - preroll, 0.0)
-            elif (self._parse_duration
-                    and object_header.startswith(self._ASF_STREAM_PROPS)):
+            elif self._parse_duration and object_header.startswith(self._ASF_STREAM_PROPS):
                 data = fh.read(object_size)
                 stream_type = data[:16]
                 if stream_type == self._STREAM_TYPE_ASF_AUDIO_MEDIA:
-                    (format_tag, channels, samplerate,
-                     avg_bytes_per_second) = unpack_from('<HHII', data, 54)
+                    (format_tag, channels, samplerate, avg_bytes_per_second) = unpack_from(
+                        "<HHII", data, 54
+                    )
                     if channels > 0:
                         self.channels = channels
                     if samplerate > 0:
@@ -2373,18 +2524,15 @@ class _ASF(TinyTag):
                     if avg_bytes_per_second > 0:
                         self.bitrate = avg_bytes_per_second * 8 / 1000
                     if format_tag:
-                        self.mime_type = (
-                            f'application/vnd.ms-asf; codecs="{format_tag:X}"')
+                        self.mime_type = f'application/vnd.ms-asf; codecs="{format_tag:X}"'
                         # pylint: disable=protected-access
-                        self.is_lossless = (
-                            format_tag in _Wave._LOSSLESS_FORMATS)
-                    bitdepth = unpack_from('<H', data, 68)[0]
+                        self.is_lossless = format_tag in _Wave._LOSSLESS_FORMATS
+                    bitdepth = unpack_from("<H", data, 68)[0]
                     if bitdepth > 0:
                         self.bitdepth = bitdepth
-            elif (self._parse_tags
-                    and object_header.startswith(self._XMP_METADATA)):
-                value = fh.read(object_size).decode('utf-8', 'replace')
-                self._set_other_field('xmp', value)
+            elif self._parse_tags and object_header.startswith(self._XMP_METADATA):
+                value = fh.read(object_size).decode("utf-8", "replace")
+                self._set_other_field("xmp", value)
             else:
                 # skip unknown object ids
                 fh.seek(object_size, SEEK_CUR)
@@ -2392,17 +2540,12 @@ class _ASF(TinyTag):
         self._duration_parsed = self._parse_duration
         self._tags_parsed = self._parse_tags
 
-    def _parse_value(self,
-                     fh: BytesIO,
-                     name: str,
-                     value_type: int,
-                     value_len: int) -> None:
+    def _parse_value(self, fh: BytesIO, name: str, value_type: int, value_len: int) -> None:
         # Unicode string
         if value_type == 0:
-            value = self._unpad(fh.read(value_len).decode('utf-16', 'replace'))
+            value = self._unpad(fh.read(value_len).decode("utf-16", "replace"))
         # DWORD / QWORD / WORD
-        elif (1 < value_type < 6
-                and value_len in self._UNPACK_FORMATS):
+        elif 1 < value_type < 6 and value_len in self._UNPACK_FORMATS:
             fmt = self._UNPACK_FORMATS[value_len]
             value = str(unpack(fmt, fh.read(value_len))[0])
         else:
@@ -2412,10 +2555,10 @@ class _ASF(TinyTag):
         if name in self._ASF_MAPPING:
             field_name = self._ASF_MAPPING[name]
         else:  # custom field
-            if name.startswith('WM/'):
+            if name.startswith("WM/"):
                 name = name[3:]
             field_name = self._OTHER_PREFIX + name.lower()
-        if field_name in {'track', 'disc'}:
+        if field_name in {"track", "disc"}:
             if value.isdecimal():
                 self._set_field(field_name, int(value))
         else:
@@ -2445,55 +2588,54 @@ class _Aiff(TinyTag):
     """
 
     _AIFF_MAPPING = {
-        b'NAME': 'title',
-        b'AUTH': 'artist',
-        b'ANNO': 'comment',
-        b'(c) ': 'other.copyright',
+        b"NAME": "title",
+        b"AUTH": "artist",
+        b"ANNO": "comment",
+        b"(c) ": "other.copyright",
     }
     _UNCOMPRESSED_FORMATS = {
-        'NONE',
-        'raw ',
-        'twos',
-        'sowt',
-        'in24',
-        '42ni',
-        'in32',
-        '23ni',
-        'fl32',
-        'FL32',
-        'fl64',
-        'FL64',
+        "NONE",
+        "raw ",
+        "twos",
+        "sowt",
+        "in24",
+        "42ni",
+        "in32",
+        "23ni",
+        "fl32",
+        "FL32",
+        "fl64",
+        "FL64",
     }
 
     def _parse(self, fh: BinaryIO) -> None:
         header = fh.read(12)
-        if (not header.startswith(b'FORM')
-                or not header.startswith((b'AIFC', b'AIFF'), 8)):
-            raise ParseError('Invalid AIFF header')
-        self.mime_type = 'audio/aiff'
+        if not header.startswith(b"FORM") or not header.startswith((b"AIFC", b"AIFF"), 8):
+            raise ParseError("Invalid AIFF header")
+        self.mime_type = "audio/aiff"
         header_len = 8
         chunk_header = fh.read(header_len)
         while len(chunk_header) == header_len:
             subchunk_id = chunk_header[:4]
-            subchunk_size = unpack_from('>I', chunk_header, 4)[0]
+            subchunk_size = unpack_from(">I", chunk_header, 4)[0]
             # IFF chunks are padded to an even number of bytes
             subchunk_size += subchunk_size % 2
             if self._parse_tags and subchunk_id in self._AIFF_MAPPING:
                 chunk = self._unpad_bytes(fh.read(subchunk_size))
-                for subvalue in chunk.split(b'\x00'):
+                for subvalue in chunk.split(b"\x00"):
                     self._set_field(
-                        self._AIFF_MAPPING[subchunk_id],
-                        subvalue.decode('utf-8', 'replace'))
-            elif self._parse_duration and chunk_header.startswith(b'COMM'):
+                        self._AIFF_MAPPING[subchunk_id], subvalue.decode("utf-8", "replace")
+                    )
+            elif self._parse_duration and chunk_header.startswith(b"COMM"):
                 chunk = fh.read(subchunk_size)
-                channels, num_frames, bitdepth = unpack_from('>hLh', chunk)
+                channels, num_frames, bitdepth = unpack_from(">hLh", chunk)
                 if channels > 0:
                     self.channels = channels
                 if bitdepth > 0:
                     self.bitdepth = bitdepth
                 try:
                     # Extended precision
-                    exp, mantissa = unpack_from('>HQ', chunk, 8)
+                    exp, mantissa = unpack_from(">HQ", chunk, 8)
                     sr = int(mantissa * (2 ** (exp - 0x3FFF - 63)))
                     if sr > 0:
                         duration = num_frames / sr
@@ -2504,18 +2646,15 @@ class _Aiff(TinyTag):
                 except OverflowError:
                     # Invalid sample rate
                     pass
-                compression_type = chunk[18:22].decode('latin-1')
+                compression_type = chunk[18:22].decode("latin-1")
                 if not compression_type:
-                    compression_type = 'NONE'  # uncompressed
-                self.mime_type = (
-                    f'audio/aiff; codecs="{compression_type}"')
-                self.is_lossless = (
-                    compression_type in self._UNCOMPRESSED_FORMATS)
+                    compression_type = "NONE"  # uncompressed
+                self.mime_type = f'audio/aiff; codecs="{compression_type}"'
+                self.is_lossless = compression_type in self._UNCOMPRESSED_FORMATS
                 self._duration_parsed = True
                 if not self._parse_tags:
                     break
-            elif (self._parse_tags
-                    and chunk_header.startswith((b'id3 ', b'ID3 '))):
+            elif self._parse_tags and chunk_header.startswith((b"id3 ", b"ID3 ")):
                 # pylint: disable=protected-access
                 id3 = _ID3()
                 id3.filename = self.filename
@@ -2524,12 +2663,12 @@ class _Aiff(TinyTag):
                 id3._only_id3 = True
                 id3._load(tags=True, duration=False, image=self._load_image)
                 self._update(id3)
-            elif self._parse_tags and chunk_header.startswith(b'APPL'):
+            elif self._parse_tags and chunk_header.startswith(b"APPL"):
                 chunk = fh.read(subchunk_size)
-                if chunk.startswith(b'XMP '):
+                if chunk.startswith(b"XMP "):
                     content = self._unpad_bytes(chunk[4:])
-                    value = content.decode('utf-8', 'replace')
-                    self._set_other_field('xmp', value)
+                    value = content.decode("utf-8", "replace")
+                    self._set_other_field("xmp", value)
             else:  # some other chunk, just skip the data
                 fh.seek(subchunk_size, SEEK_CUR)
             chunk_header = fh.read(header_len)

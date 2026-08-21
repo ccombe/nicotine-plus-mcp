@@ -5,21 +5,15 @@ from pynicotine.pluginsystem import BasePlugin
 
 
 class Plugin(BasePlugin):
-
     def __init__(self, *args, **kwargs):
 
         from gi.repository import Gio  # pylint: disable=import-error
 
         super().__init__(*args, **kwargs)
 
-        self.settings = {
-            "rooms": ["testroom"]
-        }
+        self.settings = {"rooms": ["testroom"]}
         self.metasettings = {
-            "rooms": {
-                "description": "Rooms to broadcast in",
-                "type": "list string"
-            }
+            "rooms": {"description": "Rooms to broadcast in", "type": "list string"}
         }
 
         self.last_song_url = ""
@@ -45,7 +39,7 @@ class Plugin(BasePlugin):
             arg0=None,
             flags=0,
             callback=self.song_change,
-            user_data=None
+            user_data=None,
         )
 
     def remove_mpris_signal_receiver(self):
@@ -68,13 +62,13 @@ class Plugin(BasePlugin):
                 name="org.freedesktop.DBus",
                 object_path="/org/freedesktop/DBus",
                 interface_name="org.freedesktop.DBus",
-                cancellable=None
+                cancellable=None,
             )
             names = dbus_proxy.ListNames()
 
             for name in names:
                 if name.startswith(self.dbus_mpris_service):
-                    player = name[len(self.dbus_mpris_service):]
+                    player = name[len(self.dbus_mpris_service) :]
                     break
 
         return player
@@ -91,7 +85,7 @@ class Plugin(BasePlugin):
             name=self.dbus_mpris_service + player,
             object_path="/org/mpris/MediaPlayer2",
             interface_name="org.freedesktop.DBus.Properties",
-            cancellable=None
+            cancellable=None,
         )
         metadata = dbus_proxy.Get("(ss)", "org.mpris.MediaPlayer2.Player", "Metadata")
         song_url = metadata.get("xesam:url")
@@ -107,8 +101,16 @@ class Plugin(BasePlugin):
             if playing:
                 self.send_public(room, playing)
 
-    def song_change(self, _connection, _sender_name, _object_path, _interface_name,
-                    _signal_name, parameters, _user_data):
+    def song_change(
+        self,
+        _connection,
+        _sender_name,
+        _object_path,
+        _interface_name,
+        _signal_name,
+        parameters,
+        _user_data,
+    ):
 
         if self.config.sections["players"]["npplayer"] != "mpris":
             # MPRIS is not active, exit

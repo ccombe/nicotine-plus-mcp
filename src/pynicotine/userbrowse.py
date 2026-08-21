@@ -27,8 +27,14 @@ from pynicotine.utils import safe_path_join
 
 
 class BrowsedUser:
-    __slots__ = ("username", "public_folders", "private_folders", "num_folders", "num_files",
-                 "shared_size")
+    __slots__ = (
+        "username",
+        "public_folders",
+        "private_folders",
+        "num_folders",
+        "num_files",
+        "shared_size",
+    )
 
     def __init__(self, username):
 
@@ -58,7 +64,7 @@ class UserBrowse:
             ("peer-connection-error", self._peer_connection_error),
             ("quit", self._quit),
             ("server-login", self._server_login),
-            ("shared-file-list-response", self._shared_file_list_response)
+            ("shared-file-list-response", self._shared_file_list_response),
         ):
             events.connect(event_name, callback)
 
@@ -85,8 +91,11 @@ class UserBrowse:
             self.users[username] = BrowsedUser(username)
 
         events.emit(
-            "user-browse-show-user", user=username, path=path, new_request=new_request,
-            switch_page=switch_page
+            "user-browse-show-user",
+            user=username,
+            path=path,
+            new_request=new_request,
+            switch_page=switch_page,
         )
 
     def remove_user(self, username):
@@ -112,7 +121,9 @@ class UserBrowse:
 
         events.emit_main_thread("shared-file-list-response", msg)
 
-    def browse_local_shares(self, path=None, permission_level=None, new_request=False, switch_page=True):
+    def browse_local_shares(
+        self, path=None, permission_level=None, new_request=False, switch_page=True
+    ):
         """Browse your own shares."""
 
         username = core.users.login_username or config.sections["server"]["login"]
@@ -132,7 +143,9 @@ class UserBrowse:
                 current_permission_level = permission_level
 
             msg = core.shares.compressed_shares.get(current_permission_level)
-            Thread(target=self._parse_local_shares, args=(username, msg), name="LocalShareParser").start()
+            Thread(
+                target=self._parse_local_shares, args=(username, msg), name="LocalShareParser"
+            ).start()
 
         self._show_user(username, path=path, new_request=new_request, switch_page=switch_page)
         core.users.watch_user(username, context="userbrowse")
@@ -181,8 +194,10 @@ class UserBrowse:
                 os.makedirs(shares_folder_encoded)
 
         except Exception as error:
-            log.add(_("Cannot create folder %(path)s: %(error)s"),
-                    {"path": shares_folder, "error": error})
+            log.add(
+                _("Cannot create folder %(path)s: %(error)s"),
+                {"path": shares_folder, "error": error},
+            )
             return None
 
         return shares_folder
@@ -191,8 +206,9 @@ class UserBrowse:
 
         for folders in (browsed_user.public_folders, browsed_user.private_folders):
             for folder_path, files in folders.items():
-                if (requested_folder_path != folder_path
-                        and not (recurse and folder_path.startswith(f"{requested_folder_path}\\"))):
+                if requested_folder_path != folder_path and not (
+                    recurse and folder_path.startswith(f"{requested_folder_path}\\")
+                ):
                     continue
 
                 yield folder_path, files
@@ -211,6 +227,7 @@ class UserBrowse:
 
                 with bz2.BZ2File(file_path_encoded) as file_handle:
                     from pynicotine.shares import RestrictedUnpickler
+
                     shares_list = RestrictedUnpickler(file_handle, encoding="utf-8").load()
 
             except Exception:
@@ -310,7 +327,9 @@ class UserBrowse:
             with open(encode_path(file_path), "w", encoding="utf-8") as file_handle:
                 # Dump every folder to the file individually to avoid large memory usage
                 json_encoder = json.JSONEncoder(
-                    check_circular=False, ensure_ascii=False, default=lambda attributes: attributes.as_dict()
+                    check_circular=False,
+                    ensure_ascii=False,
+                    default=lambda attributes: attributes.as_dict(),
                 )
                 is_first_item = True
 
@@ -327,11 +346,16 @@ class UserBrowse:
 
                 file_handle.write("]")
 
-            log.add(_("Saved list of shared files for user '%(user)s' to %(dir)s"),
-                    {"user": username, "dir": folder_path})
+            log.add(
+                _("Saved list of shared files for user '%(user)s' to %(dir)s"),
+                {"user": username, "dir": folder_path},
+            )
 
         except Exception as error:
-            log.add(_("Cannot save shares for user %(user)s: %(error)s"), {"user": username, "error": error})
+            log.add(
+                _("Cannot save shares for user %(user)s: %(error)s"),
+                {"user": username, "error": error},
+            )
 
     def download_file(self, username, folder_path, file_data, download_folder_path=None):
 
@@ -339,10 +363,21 @@ class UserBrowse:
         file_path = "\\".join([folder_path, basename])
 
         core.downloads.enqueue_download(
-            username, file_path, folder_path=download_folder_path, size=file_size, file_attributes=file_attributes)
+            username,
+            file_path,
+            folder_path=download_folder_path,
+            size=file_size,
+            file_attributes=file_attributes,
+        )
 
-    def download_folder(self, username, requested_folder_path, download_folder_path=None, recurse=False,
-                        check_num_files=True):
+    def download_folder(
+        self,
+        username,
+        requested_folder_path,
+        download_folder_path=None,
+        recurse=False,
+        check_num_files=True,
+    ):
 
         if requested_folder_path is None:
             return
@@ -358,10 +393,12 @@ class UserBrowse:
             # Large folder, ask user for confirmation before downloading
             check_num_files = False
             events.emit(
-                "download-large-folder", username, requested_folder_path, num_files,
-                self.download_folder, (
-                    username, requested_folder_path, download_folder_path, recurse, check_num_files
-                )
+                "download-large-folder",
+                username,
+                requested_folder_path,
+                num_files,
+                self.download_folder,
+                (username, requested_folder_path, download_folder_path, recurse, check_num_files),
             )
             return
 
@@ -370,16 +407,23 @@ class UserBrowse:
         ):
             # Get final download destination
             destination_folder_path = core.downloads.get_folder_destination(
-                username, folder_path, root_folder_path=requested_folder_path,
-                download_folder_path=download_folder_path)
+                username,
+                folder_path,
+                root_folder_path=requested_folder_path,
+                download_folder_path=download_folder_path,
+            )
 
             if files:
                 for _code, basename, file_size, _ext, file_attributes, *_unused in files:
                     file_path = "\\".join([folder_path, basename])
 
                     core.downloads.enqueue_download(
-                        username, file_path, folder_path=destination_folder_path, size=file_size,
-                        file_attributes=file_attributes)
+                        username,
+                        file_path,
+                        folder_path=destination_folder_path,
+                        size=file_size,
+                        file_attributes=file_attributes,
+                    )
 
     def upload_file(self, username, folder_path, file_data):
 
@@ -407,18 +451,25 @@ class UserBrowse:
         if browsed_user is None:
             return
 
-        log.add(_("User %(user)s is sharing %(num_files)s files totaling %(shared_size)s across "
-                  "%(num_folders)s folders"), {
-            "user": username,
-            "num_files": humanize(browsed_user.num_files or 0),
-            "shared_size": human_size(browsed_user.shared_size or 0),
-            "num_folders": humanize(browsed_user.num_folders or 0)
-        }, title=_("User Statistics"))
+        log.add(
+            _(
+                "User %(user)s is sharing %(num_files)s files totaling %(shared_size)s across "
+                "%(num_folders)s folders"
+            ),
+            {
+                "user": username,
+                "num_files": humanize(browsed_user.num_files or 0),
+                "shared_size": human_size(browsed_user.shared_size or 0),
+                "num_folders": humanize(browsed_user.num_folders or 0),
+            },
+            title=_("User Statistics"),
+        )
 
     @staticmethod
     def get_soulseek_url(username, path):
 
         import urllib.parse
+
         path = path.replace("\\", "/")
         return "slsk://" + urllib.parse.quote(f"{username}/{path}")
 
@@ -444,7 +495,9 @@ class UserBrowse:
 
         for msg in msgs:
             if msg.__class__ in failed_msg_types:
-                core.send_message_to_network_thread(RemoveAllowedResponse(SharedFileListResponse, username))
+                core.send_message_to_network_thread(
+                    RemoveAllowedResponse(SharedFileListResponse, username)
+                )
                 events.emit("shared-file-list-failed", username, is_offline)
                 break
 
@@ -471,10 +524,13 @@ class UserBrowse:
 
         core.send_message_to_network_thread(RemoveAllowedResponse(SharedFileListResponse, username))
 
-        core.pluginhandler.user_stats_notification(username, stats={
-            "avgspeed": None,
-            "files": num_files,
-            "dirs": num_folders,
-            "shared_size": shared_size,
-            "source": "peer"
-        })
+        core.pluginhandler.user_stats_notification(
+            username,
+            stats={
+                "avgspeed": None,
+                "files": num_files,
+                "dirs": num_folders,
+                "shared_size": shared_size,
+                "source": "peer",
+            },
+        )

@@ -52,11 +52,32 @@ class Core:
     used by the application.
     """
 
-    __slots__ = ("shares", "users", "network_filter", "statistics", "search", "downloads",
-                 "uploads", "interests", "userbrowse", "userinfo", "buddies", "privatechat",
-                 "chatrooms", "pluginhandler", "now_playing", "portmapper", "notifications",
-                 "port_checker", "update_checker", "_network_thread", "cli_interface_address",
-                 "cli_listen_port", "cli_rescanning", "enabled_components")
+    __slots__ = (
+        "shares",
+        "users",
+        "network_filter",
+        "statistics",
+        "search",
+        "downloads",
+        "uploads",
+        "interests",
+        "userbrowse",
+        "userinfo",
+        "buddies",
+        "privatechat",
+        "chatrooms",
+        "pluginhandler",
+        "now_playing",
+        "portmapper",
+        "notifications",
+        "port_checker",
+        "update_checker",
+        "_network_thread",
+        "cli_interface_address",
+        "cli_listen_port",
+        "cli_rescanning",
+        "enabled_components",
+    )
 
     def __init__(self):
         self.shares: Shares | None = None
@@ -92,10 +113,29 @@ class Core:
         # Enable all components by default
         if enabled_components is None:
             enabled_components = {
-                "error_handler", "signal_handler", "cli", "portmapper", "network_thread", "shares", "users",
-                "notifications", "network_filter", "now_playing", "statistics", "port_checker", "update_checker",
-                "search", "downloads", "uploads", "interests", "userbrowse", "userinfo", "buddies",
-                "chatrooms", "privatechat", "pluginhandler"
+                "error_handler",
+                "signal_handler",
+                "cli",
+                "portmapper",
+                "network_thread",
+                "shares",
+                "users",
+                "notifications",
+                "network_filter",
+                "now_playing",
+                "statistics",
+                "port_checker",
+                "update_checker",
+                "search",
+                "downloads",
+                "uploads",
+                "interests",
+                "userbrowse",
+                "userinfo",
+                "buddies",
+                "chatrooms",
+                "privatechat",
+                "pluginhandler",
             }
 
         self.enabled_components = enabled_components
@@ -108,6 +148,7 @@ class Core:
 
         if "cli" in enabled_components:
             from pynicotine.cli import cli
+
             cli.enable_logging()
 
         config.load_config(isolated_mode)
@@ -115,16 +156,18 @@ class Core:
 
         for event_name, callback in (
             ("quit", self._quit),
-            ("server-reconnect", self._server_reconnect)
+            ("server-reconnect", self._server_reconnect),
         ):
             events.connect(event_name, callback)
 
         if not isolated_mode and "portmapper" in enabled_components:
             from pynicotine.portmapper import PortMapper
+
             self.portmapper = PortMapper()
 
         if "network_thread" in enabled_components:
             from pynicotine.slskproto import NetworkThread
+
             self._network_thread = NetworkThread()
         else:
             events.connect("schedule-quit", self._schedule_quit)
@@ -133,30 +176,37 @@ class Core:
             # Initialized before "users" component in order to send share stats to server
             # before watching our username, otherwise we get outdated stats back.
             from pynicotine.shares import Shares
+
             self.shares = Shares()
 
         if "users" in enabled_components:
             from pynicotine.users import Users
+
             self.users = Users()
 
         if "notifications" in enabled_components:
             from pynicotine.notifications import Notifications
+
             self.notifications = Notifications()
 
         if "network_filter" in enabled_components:
             from pynicotine.networkfilter import NetworkFilter
+
             self.network_filter = NetworkFilter()
 
         if "now_playing" in enabled_components:
             from pynicotine.nowplaying import NowPlaying
+
             self.now_playing = NowPlaying()
 
         if "statistics" in enabled_components:
             from pynicotine.transfers import Statistics
+
             self.statistics = Statistics()
 
         if "port_checker" in enabled_components:
             from pynicotine.portchecker import PortChecker
+
             self.port_checker = PortChecker()
 
         if "update_checker" in enabled_components:
@@ -164,42 +214,52 @@ class Core:
 
         if "search" in enabled_components:
             from pynicotine.search import Search
+
             self.search = Search()
 
         if "downloads" in enabled_components:
             from pynicotine.downloads import Downloads
+
             self.downloads = Downloads()
 
         if "uploads" in enabled_components:
             from pynicotine.uploads import Uploads
+
             self.uploads = Uploads()
 
         if "interests" in enabled_components:
             from pynicotine.interests import Interests
+
             self.interests = Interests()
 
         if "userbrowse" in enabled_components:
             from pynicotine.userbrowse import UserBrowse
+
             self.userbrowse = UserBrowse()
 
         if "userinfo" in enabled_components:
             from pynicotine.userinfo import UserInfo
+
             self.userinfo = UserInfo()
 
         if "buddies" in enabled_components:
             from pynicotine.buddies import Buddies
+
             self.buddies = Buddies()
 
         if "chatrooms" in enabled_components:
             from pynicotine.chatrooms import ChatRooms
+
             self.chatrooms = ChatRooms()
 
         if "privatechat" in enabled_components:
             from pynicotine.privatechat import PrivateChat
+
             self.privatechat = PrivateChat()
 
         if "pluginhandler" in enabled_components:
             from pynicotine.pluginsystem import PluginHandler
+
             self.pluginhandler = PluginHandler(isolated_mode)
 
     def _init_signal_handler(self):
@@ -224,19 +284,22 @@ class Core:
 
         script_folder_path = os.path.dirname(__file__)
 
-        log.add(_("Starting %(program)s %(version)s"), {
-            "program": pynicotine.__application_name__,
-            "version": pynicotine.__version__
-        })
-        log.add(_("Loaded %(program)s %(version)s"), {
-            "program": "Python",
-            "version": sys.version.split()[0]
-        })
-        log.add_debug("Using %s executable: %s", (pynicotine.__application_name__, script_folder_path))
+        log.add(
+            _("Starting %(program)s %(version)s"),
+            {"program": pynicotine.__application_name__, "version": pynicotine.__version__},
+        )
+        log.add(
+            _("Loaded %(program)s %(version)s"),
+            {"program": "Python", "version": sys.version.split()[0]},
+        )
+        log.add_debug(
+            "Using %s executable: %s", (pynicotine.__application_name__, script_folder_path)
+        )
         log.add_debug("Using %s executable: %s", ("Python", sys.executable))
 
         if "cli" in self.enabled_components:
             from pynicotine.cli import cli
+
             cli.enable_prompt()
 
         events.emit("start")
@@ -249,11 +312,16 @@ class Core:
 
     def quit(self, signal_type: int | None = None, _frame: FrameType | None = None):
 
-        log.add(_("Quitting %(program)s %(version)s, %(status)s…"), {
-            "program": pynicotine.__application_name__,
-            "version": pynicotine.__version__,
-            "status": _("terminating") if signal_type == signal.SIGTERM else _("application closing")
-        })
+        log.add(
+            _("Quitting %(program)s %(version)s, %(status)s…"),
+            {
+                "program": pynicotine.__application_name__,
+                "version": pynicotine.__version__,
+                "status": _("terminating")
+                if signal_type == signal.SIGTERM
+                else _("application closing"),
+            },
+        )
 
         # Allow the networking thread to finish up before quitting
         events.emit("schedule-quit")
@@ -265,10 +333,10 @@ class Core:
 
         config.write_configuration()
 
-        log.add(_("Quit %(program)s %(version)s!"), {
-            "program": pynicotine.__application_name__,
-            "version": pynicotine.__version__
-        })
+        log.add(
+            _("Quit %(program)s %(version)s!"),
+            {"program": pynicotine.__application_name__, "version": pynicotine.__version__},
+        )
 
     def connect(self):
 
@@ -279,14 +347,16 @@ class Core:
 
         events.emit("enable-message-queue")
 
-        self.send_message_to_network_thread(ServerConnect(
-            addr=config.sections["server"]["server"],
-            login=(config.sections["server"]["login"], config.sections["server"]["passw"]),
-            interface_name=config.sections["server"]["interface"],
-            interface_address=self.cli_interface_address,
-            listen_port=self.cli_listen_port or config.sections["server"]["portrange"][0],
-            portmapper=self.portmapper
-        ))
+        self.send_message_to_network_thread(
+            ServerConnect(
+                addr=config.sections["server"]["server"],
+                login=(config.sections["server"]["login"], config.sections["server"]["passw"]),
+                interface_name=config.sections["server"]["interface"],
+                interface_address=self.cli_interface_address,
+                listen_port=self.cli_listen_port or config.sections["server"]["portrange"][0],
+                portmapper=self.portmapper,
+            )
+        )
 
     def disconnect(self):
         self.send_message_to_network_thread(ServerDisconnect())
@@ -332,14 +402,16 @@ class UpdateChecker:
             error_message = None
             h_latest_version, latest_version = self.retrieve_latest_version()
             current_version = self.create_integer_version(pynicotine.__version__)
-            is_outdated = (current_version < latest_version)
+            is_outdated = current_version < latest_version
 
         except Exception as error:
             error_message = str(error)
             h_latest_version = None
             is_outdated = False
 
-        events.emit_main_thread("check-latest-version", h_latest_version, is_outdated, error_message)
+        events.emit_main_thread(
+            "check-latest-version", h_latest_version, is_outdated, error_message
+        )
 
     @staticmethod
     def create_integer_version(version: str):
@@ -351,7 +423,9 @@ class UpdateChecker:
             # A dev version will be one less than a stable version
             stable = 0
 
-        return (int(major) << 24) + (int(minor) << 16) + (int(patch.split("rc", 1)[0]) << 8) + stable
+        return (
+            (int(major) << 24) + (int(minor) << 16) + (int(patch.split("rc", 1)[0]) << 8) + stable
+        )
 
     @classmethod
     def retrieve_latest_version(cls):

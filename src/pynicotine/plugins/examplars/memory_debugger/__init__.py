@@ -8,7 +8,6 @@ from pynicotine.pluginsystem import BasePlugin
 
 
 class Plugin(BasePlugin):
-
     def __init__(self, *args, **kwargs):
 
         import tracemalloc
@@ -21,10 +20,11 @@ class Plugin(BasePlugin):
             "Current counts: %s\n"
             "Enabling GB debug output (check stderr)\n"
             "Enabling tracemalloc",
-            (str(gc.isenabled()), repr(gc.get_threshold()), repr(gc.get_count())))    # pylint: disable=no-member
+            (str(gc.isenabled()), repr(gc.get_threshold()), repr(gc.get_count())),
+        )  # pylint: disable=no-member
 
         gc.set_debug(gc.DEBUG_STATS | gc.DEBUG_COLLECTABLE | gc.DEBUG_UNCOLLECTABLE)  # pylint: disable=no-member
-        tracemalloc.start()                                                           # pylint: disable=no-member
+        tracemalloc.start()  # pylint: disable=no-member
 
         for i in range(3):
             self.log("Forcing collection of generation %s…", i)

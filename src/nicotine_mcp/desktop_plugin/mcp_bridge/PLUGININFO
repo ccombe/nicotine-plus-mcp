@@ -1,5 +1,0 @@
-[Plugin]
-Name = Nicotine+ MCP Bridge
-Description = Exposes a local interface to allow AI agents to search and trigger downloads in your running Nicotine+ desktop client.
-Author = Nicotine+ MCP Team
-Version = 0.1.0

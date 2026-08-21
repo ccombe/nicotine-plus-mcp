@@ -18,8 +18,15 @@ UINT32_UNPACK = Struct(">I").unpack_from
 class NetworkFilter:
     """Functions related to banning and ignoring users."""
 
-    __slots__ = ("_banned_users", "_ignored_users", "_ip_ban_requested", "_ip_ignore_requested",
-                 "_ip_range_values", "_ip_range_countries", "_loaded_ip_country_data")
+    __slots__ = (
+        "_banned_users",
+        "_ignored_users",
+        "_ip_ban_requested",
+        "_ip_ignore_requested",
+        "_ip_range_values",
+        "_ip_range_countries",
+        "_loaded_ip_country_data",
+    )
 
     COUNTRIES = {
         "AD": _("Andorra"),
@@ -271,7 +278,7 @@ class NetworkFilter:
         "YT": _("Mayotte"),
         "ZA": _("South Africa"),
         "ZM": _("Zambia"),
-        "ZW": _("Zimbabwe")
+        "ZW": _("Zimbabwe"),
     }
 
     def __init__(self):
@@ -288,7 +295,7 @@ class NetworkFilter:
             ("peer-address", self._get_peer_address),
             ("quit", self._quit),
             ("server-disconnect", self._server_disconnect),
-            ("start", self._start)
+            ("start", self._start),
         ):
             events.connect(event_name, callback)
 
@@ -296,7 +303,7 @@ class NetworkFilter:
 
         for source, target_set in (
             ("banlist", self._banned_users),
-            ("ignorelist", self._ignored_users)
+            ("ignorelist", self._ignored_users),
         ):
             for username in config.sections["server"][source]:
                 if isinstance(username, str):
@@ -309,7 +316,9 @@ class NetworkFilter:
 
         data_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "external", "data")
 
-        with open(os.path.join(data_path, "ip_country_data.csv"), "r", encoding="utf-8") as file_handle:
+        with open(
+            os.path.join(data_path, "ip_country_data.csv"), "r", encoding="utf-8"
+        ) as file_handle:
             for line in file_handle:
                 line = line.strip()
 
@@ -455,7 +464,7 @@ class NetworkFilter:
         if not self._ip_range_countries:
             return ""
 
-        ip_num, = UINT32_UNPACK(inet_aton(ip_address))
+        (ip_num,) = UINT32_UNPACK(inet_aton(ip_address))
         ip_index = bisect_left(self._ip_range_values, ip_num)
         country_code = self._ip_range_countries[ip_index]
 
@@ -563,8 +572,12 @@ class NetworkFilter:
             return
 
         # If the IP address changed, make sure our IP ban/ignore list reflects this
-        self._update_saved_user_ip_addresses(config.sections["server"]["ipblocklist"], username, ip_address)
-        self._update_saved_user_ip_addresses(config.sections["server"]["ipignorelist"], username, ip_address)
+        self._update_saved_user_ip_addresses(
+            config.sections["server"]["ipblocklist"], username, ip_address
+        )
+        self._update_saved_user_ip_addresses(
+            config.sections["server"]["ipignorelist"], username, ip_address
+        )
 
         # Check pending "add" and "remove" requests for IP-based filtering of previously offline users
         self._ban_unban_user_ip_callback(username, ip_address)
@@ -593,7 +606,8 @@ class NetworkFilter:
     def ban_user_ip(self, username=None, ip_address=None):
 
         username, ip_address = self._add_user_ip_to_list(
-            config.sections["server"]["ipblocklist"], username, ip_address)
+            config.sections["server"]["ipblocklist"], username, ip_address
+        )
 
         events.emit("ban-user-ip", username, ip_address)
         return ip_address
@@ -602,7 +616,8 @@ class NetworkFilter:
 
         ip_addresses = {ip_address} if ip_address else set()
         ip_addresses = self._remove_user_ips_from_list(
-            config.sections["server"]["ipblocklist"], username, ip_addresses)
+            config.sections["server"]["ipblocklist"], username, ip_addresses
+        )
 
         events.emit("unban-user-ip", username, ip_addresses)
         return ip_addresses
@@ -622,7 +637,8 @@ class NetworkFilter:
 
     def is_user_ip_banned(self, username=None, ip_address=None):
         return self._check_user_ip_filtered(
-            config.sections["server"]["ipblocklist"], username, ip_address)
+            config.sections["server"]["ipblocklist"], username, ip_address
+        )
 
     # Ignoring #
 
@@ -647,7 +663,8 @@ class NetworkFilter:
     def ignore_user_ip(self, username=None, ip_address=None):
 
         username, ip_address = self._add_user_ip_to_list(
-            config.sections["server"]["ipignorelist"], username, ip_address)
+            config.sections["server"]["ipignorelist"], username, ip_address
+        )
 
         events.emit("ignore-user-ip", username, ip_address)
         return ip_address
@@ -656,7 +673,8 @@ class NetworkFilter:
 
         ip_addresses = {ip_address} if ip_address else set()
         ip_addresses = self._remove_user_ips_from_list(
-            config.sections["server"]["ipignorelist"], username, ip_addresses)
+            config.sections["server"]["ipignorelist"], username, ip_addresses
+        )
 
         events.emit("unignore-user-ip", username, ip_addresses)
         return ip_addresses
@@ -676,4 +694,5 @@ class NetworkFilter:
 
     def is_user_ip_ignored(self, username=None, ip_address=None):
         return self._check_user_ip_filtered(
-            config.sections["server"]["ipignorelist"], username, ip_address)
+            config.sections["server"]["ipignorelist"], username, ip_address
+        )

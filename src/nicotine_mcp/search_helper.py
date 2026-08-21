@@ -135,7 +135,9 @@ def select_best_candidate(
 
     if not ranked:
         # Fallback without strict bitrate
-        ranked = filter_and_rank_results(results, SearchFilter(preferred_format=preferred_format))
+        ranked = filter_and_rank_results(
+            results, SearchFilter(preferred_format=preferred_format, min_bitrate=None)
+        )
 
     if not ranked:
         return None, "No suitable search results found matching criteria."

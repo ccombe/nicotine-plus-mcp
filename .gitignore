@@ -40,10 +40,15 @@ venv.bak/
 .coverage
 .coverage.*
 htmlcov/
+coverage.xml
 .mypy_cache/
 
-# OS artifacts
+# OS and IDE artifacts
 .DS_Store
 Thumbs.db
 *.swp
 *~
+.idea/
+.vscode/
+__pyrefly_virtual__/
+.pyrefly/
