@@ -98,7 +98,7 @@ async def test_queue_download_tool() -> None:
                 "user": "peer1",
                 "virtual_path": "Music/Track.mp3",
                 "size_bytes": 10000000,
-                "bitrate_kbps": 320,
+                "bitrate": 320,
             },
         )
         assert isinstance(result, CallToolResult)
