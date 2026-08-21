@@ -11,8 +11,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint-and-typecheck:
+    name: Lint, Types & Audit (Ubuntu, Python 3.11)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.0.1
+        with:
+          enable-cache: true
+          version: "latest"
+
+      - name: Set up Python 3.11
+        run: uv python install 3.11
+
+      - name: Install dependencies
+        run: uv sync --all-groups
+
+      - name: Lockfile Integrity Check
+        run: uv lock --check
+
+      - name: Lint with ruff
+        run: uv run ruff check src/nicotine_mcp tests
+
+      - name: Check formatting with ruff
+        run: uv run ruff format --check src/nicotine_mcp tests
+
+      - name: Strong Type Check with ty
+        run: uv run ty check src/nicotine_mcp tests
+
+      - name: Audit Dependencies for Vulnerabilities
+        run: uv run pip-audit
+
+      - name: Verify Package Build
+        run: uv build
+
   test:
-    name: Lint, Type Check & Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    name: Cross-Platform Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -34,23 +71,5 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-groups
 
-      - name: Lockfile Integrity Check
-        run: uv lock --check
-
-      - name: Lint with ruff
-        run: uv run ruff check src/nicotine_mcp tests
-
-      - name: Check formatting with ruff
-        run: uv run ruff format --check src/nicotine_mcp tests
-
-      - name: Strong Type Check with ty
-        run: uv run ty check src/nicotine_mcp tests
-
-      - name: Run tests with pytest
+      - name: Run cross-platform tests with pytest
         run: uv run pytest
-
-      - name: Audit Dependencies for Vulnerabilities
-        run: uv run pip-audit
-
-      - name: Verify Package Build
-        run: uv build
