@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    name: Lint & Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    name: Lint, Type Check & Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -30,11 +30,23 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-groups
 
+      - name: Lockfile Integrity Check
+        run: uv lock --check
+
       - name: Lint with ruff
         run: uv run ruff check src/nicotine_mcp tests
 
       - name: Check formatting with ruff
         run: uv run ruff format --check src/nicotine_mcp tests
 
+      - name: Strong Type Check with ty
+        run: uv run ty check src/nicotine_mcp tests
+
       - name: Run tests with pytest
         run: uv run pytest
+
+      - name: Audit Dependencies for Vulnerabilities
+        run: uv run pip-audit
+
+      - name: Verify Package Build
+        run: uv build

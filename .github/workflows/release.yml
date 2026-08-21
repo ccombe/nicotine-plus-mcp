@@ -31,12 +31,15 @@ jobs:
       - name: Set up Python
         run: uv python install 3.11
 
-      - name: Verify Linting & Tests
+      - name: Verify Linting, Types & Tests
         run: |
           uv sync --all-groups
+          uv lock --check
           uv run ruff check src/nicotine_mcp tests
           uv run ruff format --check src/nicotine_mcp tests
+          uv run ty check src/nicotine_mcp tests
           uv run pytest
+          uv run pip-audit
 
       - name: Extract Version from pyproject.toml
         id: get_version

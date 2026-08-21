@@ -1,14 +1,23 @@
 # Instructions for AI Agents Working on This Repository
 
 ## 🛠️ Development & Tooling Standards
+
 - **Package Manager**: Use `uv` for all environment management, dependency resolution, and running commands (`uv run <cmd>`, `uv add <pkg>`).
 - **Code Formatting & Linting**: Use `ruff`. Always run:
+
   ```bash
   uv run ruff check src/nicotine_mcp tests
   uv run ruff format --check src/nicotine_mcp tests
   ```
+
+- **Type Safety**: Use `ty` for strict static type checking:
+
+  ```bash
+  uv run ty check src/nicotine_mcp tests
+  ```
+
 - **Testing**: Always run `uv run pytest` before submitting changes.
-- **Type Safety**: Maintain strict type annotations across `src/nicotine_mcp/`.
+- **Dependency & Security Review**: Run `uv run pip-audit` and `uv lock --check`.
 
 ---
 

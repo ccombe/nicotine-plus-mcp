@@ -135,17 +135,30 @@ The agent will execute `auto_find_and_download` with the list, and you can check
 
 ---
 
-## Development & Testing
+## Development, Testing & Verification
 
-Run tests:
+Run all test suites:
 
 ```bash
 uv run pytest
 ```
 
-Run linter & formatter:
+Run code linter & format checker (`ruff`):
 
 ```bash
 uv run ruff check src/nicotine_mcp tests
 uv run ruff format --check src/nicotine_mcp tests
+```
+
+Run strict type checking with `ty`:
+
+```bash
+uv run ty check src/nicotine_mcp tests
+```
+
+Audit dependencies for security vulnerabilities & lockfile integrity:
+
+```bash
+uv run pip-audit
+uv lock --check
 ```

@@ -55,7 +55,8 @@ def _detect_system_nicotine_folders() -> tuple[str, str]:
         mac_app_support = home / "Library" / "Application Support" / "nicotine"
         if (mac_app_support / "config").is_file():
             return str(mac_app_support), str(mac_app_support)
-    return config.get_user_folders()
+    cfg_dir, data_dir = config.get_user_folders()
+    return str(cfg_dir), str(data_dir)
 
 
 class NicotineEngine:
@@ -279,7 +280,7 @@ class NicotineEngine:
                 "SOULSEEK_PASSWORD environment variables or use the set_credentials tool."
             )
 
-        if core.users.login_status != UserStatus.ONLINE:
+        if not core.users or core.users.login_status != UserStatus.ONLINE:
             core.connect()
 
         # Wait for connection
@@ -301,6 +302,9 @@ class NicotineEngine:
     ) -> list[SearchResultItem]:
         """Performs a network search and collects incoming results for the given duration."""
         await self.ensure_connected()
+
+        if not core.search:
+            raise RuntimeError("Search component is not initialized.")
 
         results: list[SearchResultItem] = []
         token_holder: list[int] = []
@@ -337,6 +341,9 @@ class NicotineEngine:
     ) -> str:
         """Enqueues a file for download."""
         self.initialize_and_start()
+        if not core.downloads:
+            raise RuntimeError("Downloads component is not initialized.")
+
         file_attrs = None
         if bitrate is not None:
             file_attrs = [bitrate, 0]  # format used by pynicotine transfers
@@ -376,7 +383,7 @@ class NicotineEngine:
                     else (100.0 if status_enum == TransferStatusEnum.FINISHED else 0.0)
                 )
 
-                dest = getattr(transfer, "folder_path", "") or self._download_dir
+                dest = str(getattr(transfer, "folder_path", "") or self._download_dir or "")
                 full_dest = os.path.join(dest, filename)
 
                 statuses.append(

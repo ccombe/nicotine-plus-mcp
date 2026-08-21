@@ -1,6 +1,7 @@
 """Integration tests for MCP Server tool registration and signatures."""
 
 import pytest
+from mcp.types import CallToolResult
 
 from nicotine_mcp.server import server
 
@@ -26,5 +27,5 @@ async def test_server_tools_registered() -> None:
 @pytest.mark.asyncio
 async def test_get_connection_status_tool() -> None:
     result = await server.call_tool("get_connection_status", {})
-    assert result is not None
+    assert isinstance(result, CallToolResult)
     assert not result.is_error
