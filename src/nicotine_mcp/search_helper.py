@@ -88,87 +88,118 @@ def is_placeholder_query(query: str) -> bool:
     return False
 
 
+def _score_keywords(filename: str, virtual_path: str, query: str | None) -> float:
+    if not query:
+        return 0.0
+    raw_words = [
+        w.strip("-_.,()[]{}'\"").lower()
+        for w in query.split()
+        if len(w.strip("-_.,()[]{}'\"")) >= 2
+    ]
+    stop_words = {"the", "and", "feat", "ft", "mp3", "flac"}
+    keywords = [w for w in raw_words if w not in stop_words]
+    if not keywords:
+        return 0.0
+
+    searchable_text = f"{filename} {virtual_path}".lower()
+    matches = sum(1 for kw in keywords if kw in searchable_text)
+    if matches > 0:
+        return matches * 100.0
+    return -300.0
+
+
+def _score_format(ext: str, pref: str | None) -> float:
+    if pref:
+        if ext == pref:
+            return 500.0
+        if ext in {"mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"}:
+            return 50.0
+        return 0.0
+    if ext == "flac":
+        return 200.0
+    if ext in {"mp3", "m4a", "aac", "ogg", "opus", "wav"}:
+        return 100.0
+    return 0.0
+
+
+def _score_bitrate(ext: str, bitrate: int | None, min_bitrate: int | None) -> float:
+    if ext == "flac" or bitrate is None:
+        return 0.0
+    if min_bitrate is not None:
+        if bitrate >= min_bitrate:
+            return 300.0 + (bitrate * 0.3)
+        return -((min_bitrate - bitrate) * 4.0)
+    return bitrate * 0.3
+
+
+def _score_queue_and_speed(
+    has_free_slot: bool, queue_position: int, upload_speed_bps: int
+) -> float:
+    score = 0.0
+    if has_free_slot:
+        score += 2000.0
+    else:
+        score -= 500.0 + (max(queue_position, 1) * 50.0)
+
+    speed_kbps = upload_speed_bps / 1024.0
+    if upload_speed_bps > 0:
+        score += min(speed_kbps, 5000.0) * 0.2
+    else:
+        score -= 300.0
+    return score
+
+
 def score_search_result(
     item: SearchResultItem,
     min_bitrate: int | None = None,
     preferred_format: str | None = None,
     query: str | None = None,
 ) -> float:
-    """Calculates a numerical score for ranking search results.
-
-    Higher scores indicate better candidates (keyword relevance, preferred format, free slot, fast speed).
-    FLAC is only elevated when it IS the preferred format.
-    """
+    """Calculates a numerical score for ranking search results."""
     if item.is_private:
         return -100000.0
 
-    score = 0.0
     ext = item.extension.lower()
     pref = preferred_format.lower().lstrip(".") if preferred_format else None
 
-    # --- Query keyword relevance ---
-    if query:
-        # Normalize and extract meaningful keywords (length >= 2, skip basic punctuation)
-        raw_words = [
-            w.strip("-_.,()[]{}'\"").lower()
-            for w in query.split()
-            if len(w.strip("-_.,()[]{}'\"")) >= 2
-        ]
-        stop_words = {"the", "and", "feat", "ft", "mp3", "flac"}
-        keywords = [w for w in raw_words if w not in stop_words]
-
-        if keywords:
-            searchable_text = f"{item.filename} {item.virtual_path}".lower()
-            matches = sum(1 for kw in keywords if kw in searchable_text)
-            # Heavy bonus per matched keyword
-            score += matches * 100.0
-            # Small penalty if not a single keyword matched (stale result from another search)
-            if matches == 0:
-                score -= 300.0
-
-    # --- Format weighting ---
-    # Exact match with preferred format gets the large bonus.
-    # FLAC only gets elevated when it is explicitly preferred.
-    if pref:
-        if ext == pref:
-            score += 500.0
-        elif ext in {"mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"}:
-            # Supported but non-preferred: small bonus over garbage
-            score += 50.0
-    else:
-        # No preference: lossless slightly preferred
-        if ext == "flac":
-            score += 200.0
-        elif ext in {"mp3", "m4a", "aac", "ogg", "opus", "wav"}:
-            score += 100.0
-
-    # --- Bitrate weighting (lossy only) ---
-    if ext != "flac" and item.bitrate_kbps is not None:
-        bitrate = item.bitrate_kbps
-        if min_bitrate is not None:
-            if bitrate >= min_bitrate:
-                score += 300.0 + (bitrate * 0.3)
-            else:
-                score -= (min_bitrate - bitrate) * 4.0
-        else:
-            score += bitrate * 0.3
-
-    # --- Queue & Free Slot ---
-    if item.has_free_slot:
-        score += 2000.0
-    else:
-        # Heavily penalize anyone without a free slot
-        score -= 500.0 + (max(item.queue_position, 1) * 50.0)
-
-    # --- Upload speed bonus / zero speed penalty ---
-    speed_kbps = item.upload_speed_bps / 1024.0
-    if item.upload_speed_bps > 0:
-        score += min(speed_kbps, 5000.0) * 0.2
-    else:
-        # Zero upload speed reported: likely unresponsive or closed
-        score -= 300.0
-
+    score = (
+        _score_keywords(item.filename, item.virtual_path, query)
+        + _score_format(ext, pref)
+        + _score_bitrate(ext, item.bitrate_kbps, min_bitrate)
+        + _score_queue_and_speed(item.has_free_slot, item.queue_position, item.upload_speed_bps)
+    )
     return round(score, 2)
+
+
+def _item_passes_filters(
+    item: SearchResultItem,
+    pref_fmt: str | None,
+    min_br: int | None,
+    max_br: int | None,
+    max_q: int | None,
+    req_free: bool,
+    exclude_user: str | None,
+) -> bool:
+    if item.is_private or not item.is_online:
+        return False
+    if exclude_user and item.user.strip().lower() == exclude_user.strip().lower():
+        return False
+
+    ext = item.extension.lower()
+    if ext not in {"mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"}:
+        return False
+    if pref_fmt in {"mp3", "flac"} and ext not in {"mp3", "flac"}:
+        return False
+    if req_free and not (item.has_free_slot and item.queue_position == 0):
+        return False
+    if max_q is not None and item.queue_position > max_q:
+        return False
+    if ext != "flac" and item.bitrate_kbps is not None:
+        if min_br is not None and item.bitrate_kbps < min_br:
+            return False
+        if max_br is not None and item.bitrate_kbps > max_br:
+            return False
+    return True
 
 
 def filter_and_rank_results(
@@ -179,8 +210,6 @@ def filter_and_rank_results(
     query: str | None = None,
 ) -> list[SearchResultItem]:
     """Filters search results according to criteria and sorts them by computed score."""
-    filtered: list[SearchResultItem] = []
-
     min_br = filter_opts.min_bitrate if filter_opts else None
     max_br = filter_opts.max_bitrate if filter_opts else None
     pref_fmt = (
@@ -191,40 +220,10 @@ def filter_and_rank_results(
     max_q = filter_opts.max_queue if filter_opts else None
     req_free = require_free_slot or (filter_opts.require_free_slot if filter_opts else False)
 
+    filtered: list[SearchResultItem] = []
     for item in results:
-        if item.is_private:
+        if not _item_passes_filters(item, pref_fmt, min_br, max_br, max_q, req_free, exclude_user):
             continue
-
-        if not item.is_online:
-            continue
-
-        if exclude_user and item.user.strip().lower() == exclude_user.strip().lower():
-            continue
-
-        ext = item.extension.lower()
-
-        # Hard filter: only recognised audio extensions
-        if ext not in {"mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"}:
-            continue
-
-        # For mp3/flac preference: only allow those two formats
-        if pref_fmt in {"mp3", "flac"} and ext not in {"mp3", "flac"}:
-            continue
-
-        # Hard free-slot filter when required: must strictly have free slot and 0 queue
-        if req_free and not (item.has_free_slot and item.queue_position == 0):
-            continue
-
-        # Max queue filter
-        if max_q is not None and item.queue_position > max_q:
-            continue
-
-        # Bitrate filters (lossy only)
-        if ext != "flac":
-            if min_br is not None and item.bitrate_kbps is not None and item.bitrate_kbps < min_br:
-                continue
-            if max_br is not None and item.bitrate_kbps is not None and item.bitrate_kbps > max_br:
-                continue
 
         item.score = score_search_result(
             item, min_bitrate=min_br, preferred_format=pref_fmt, query=query
