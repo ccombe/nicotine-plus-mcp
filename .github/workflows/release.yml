@@ -60,6 +60,27 @@ jobs:
             echo "Tag $TAG_NAME is new. Proceeding to create release."
           fi
 
+      - name: Generate Commit Changelog
+        if: steps.check_tag.outputs.exists == 'false'
+        id: changelog
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          if [ -n "$PREV_TAG" ]; then
+            echo "Previous tag: $PREV_TAG"
+            COMMITS=$(git log "${PREV_TAG}..HEAD" --pretty=format:"* %s ([%h](https://github.com/${{ github.repository }}/commit/%H))" --no-merges)
+          else
+            echo "No previous tag found, getting full history"
+            COMMITS=$(git log --pretty=format:"* %s ([%h](https://github.com/${{ github.repository }}/commit/%H))" --no-merges -n 25)
+          fi
+          {
+            echo "CHANGELOG<<EOF"
+            echo "### 📝 Changes in this Release"
+            echo ""
+            echo "$COMMITS"
+            echo ""
+            echo "EOF"
+          } >> $GITHUB_ENV
+
       - name: Create Git Tag if Missing
         if: steps.check_tag.outputs.exists == 'false'
         run: |
@@ -73,11 +94,12 @@ jobs:
         if: steps.check_tag.outputs.exists == 'false'
         run: uv build
 
-      - name: Create GitHub Release
+      - name: Create GitHub Release with Changelog
         if: steps.check_tag.outputs.exists == 'false'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: "v${{ steps.get_version.outputs.VERSION }}"
           name: "Release v${{ steps.get_version.outputs.VERSION }}"
+          body: ${{ env.CHANGELOG }}
           files: dist/*
           generate_release_notes: true

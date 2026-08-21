@@ -1,0 +1,30 @@
+# Configuration for GitHub's automated release notes generator
+changelog:
+  categories:
+    - title: "🚀 Features & Enhancements"
+      labels:
+        - "feature"
+        - "enhancement"
+        - "feat"
+    - title: "🐛 Bug Fixes"
+      labels:
+        - "fix"
+        - "bug"
+        - "bugfix"
+    - title: "🛡️ Security & Dependencies"
+      labels:
+        - "dependencies"
+        - "security"
+    - title: "📚 Documentation"
+      labels:
+        - "documentation"
+        - "docs"
+    - title: "🛠️ Maintenance & CI/CD"
+      labels:
+        - "ci"
+        - "maintenance"
+        - "refactor"
+        - "chore"
+    - title: "🔄 Other Changes"
+      labels:
+        - "*"
