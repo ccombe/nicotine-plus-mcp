@@ -1,18 +1,19 @@
 """Nicotine+ Desktop Plugin for MCP integration."""
 
+from typing_extensions import override
+
 from pynicotine.pluginsystem import BasePlugin
 
 
 class Plugin(BasePlugin):
     """Bridge plugin running inside Nicotine+ desktop client."""
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-
-    def init(self):
+    @override
+    def init(self) -> None:
         """Called when plugin is enabled."""
         pass
 
-    def stop(self):
+    @override
+    def disable(self) -> None:
         """Called when plugin is disabled or application quits."""
         pass
