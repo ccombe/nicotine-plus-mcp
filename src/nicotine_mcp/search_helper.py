@@ -15,54 +15,52 @@ def score_search_result(
 ) -> float:
     """Calculates a numerical score for ranking search results.
 
-    Higher scores indicate better candidates (high quality, low/zero queue, fast speed).
+    Higher scores indicate better candidates (preferred format, free slot, fast speed).
+    FLAC is only elevated when it IS the preferred format.
     """
     if item.is_private:
         return -100000.0
 
     score = 0.0
     ext = item.extension.lower()
+    pref = preferred_format.lower().lstrip(".") if preferred_format else None
 
-    # Format weighting
-    if preferred_format:
-        pref = preferred_format.lower().lstrip(".")
+    # --- Format weighting ---
+    # Exact match with preferred format gets the large bonus.
+    # FLAC only gets elevated when it is explicitly preferred.
+    if pref:
         if ext == pref:
-            score += 300.0
-        elif pref == "mp3" and ext == "flac":
-            # If user wanted mp3 but flac is available, give moderate bonus
-            score += 150.0
-
-    # Audio quality & bitrate weighting
-    if ext == "flac":
-        score += 600.0
-        if item.bit_depth and item.bit_depth >= 24:
+            score += 500.0
+        elif ext in {"mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"}:
+            # Supported but non-preferred: small bonus over garbage
+            score += 50.0
+    else:
+        # No preference: lossless slightly preferred
+        if ext == "flac":
+            score += 200.0
+        elif ext in {"mp3", "m4a", "aac", "ogg", "opus", "wav"}:
             score += 100.0
-    elif item.bitrate_kbps is not None:
+
+    # --- Bitrate weighting (lossy only) ---
+    if ext != "flac" and item.bitrate_kbps is not None:
         bitrate = item.bitrate_kbps
         if min_bitrate is not None:
             if bitrate >= min_bitrate:
-                score += 400.0 + (bitrate * 0.5)
+                score += 300.0 + (bitrate * 0.3)
             else:
-                # Penalize below minimum requested bitrate
-                deficit = min_bitrate - bitrate
-                score -= deficit * 5.0
+                score -= (min_bitrate - bitrate) * 4.0
         else:
-            score += bitrate * 1.0
+            score += bitrate * 0.3
 
-    # Queue penalty & Free slot bonus
+    # --- Queue: free slot gets a dominant bonus; queued is penalised heavily ---
     if item.has_free_slot or item.queue_position == 0:
-        score += 1000.0
+        score += 2000.0
     else:
-        # Penalize long queues heavily
-        score -= item.queue_position * 40.0
+        score -= item.queue_position * 50.0
 
-    # Speed bonus (upload speed in KB/s)
+    # --- Upload speed bonus (capped so it doesn't override format preference) ---
     speed_kbps = item.upload_speed_bps / 1024.0
-    score += min(speed_kbps, 5000.0) * 0.2
-
-    # Favor standard audio files over obscure ones
-    if ext in {"mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"}:
-        score += 100.0
+    score += min(speed_kbps, 5000.0) * 0.1
 
     return round(score, 2)
 
@@ -70,6 +68,8 @@ def score_search_result(
 def filter_and_rank_results(
     results: list[SearchResultItem],
     filter_opts: SearchFilter | None = None,
+    exclude_user: str | None = None,
+    require_free_slot: bool = False,
 ) -> list[SearchResultItem]:
     """Filters search results according to criteria and sorts them by computed score."""
     filtered: list[SearchResultItem] = []
@@ -82,23 +82,29 @@ def filter_and_rank_results(
         else None
     )
     max_q = filter_opts.max_queue if filter_opts else None
-    req_free = filter_opts.require_free_slot if filter_opts else False
+    req_free = require_free_slot or (filter_opts.require_free_slot if filter_opts else False)
 
     for item in results:
         if item.is_private:
             continue
 
+        if not item.is_online:
+            continue
+
+        if exclude_user and item.user.strip().lower() == exclude_user.strip().lower():
+            continue
+
         ext = item.extension.lower()
 
-        # Format filter
-        if pref_fmt and ext != pref_fmt:
-            # If specifically looking for flac or mp3, exclude non-matching extensions
-            if pref_fmt in {"mp3", "flac"} and ext in {"mp3", "flac"}:
-                pass  # allow fallback consideration with lower score
-            else:
-                continue
+        # Hard filter: only recognised audio extensions
+        if ext not in {"mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"}:
+            continue
 
-        # Free slot filter
+        # For mp3/flac preference: only allow those two formats
+        if pref_fmt in {"mp3", "flac"} and ext not in {"mp3", "flac"}:
+            continue
+
+        # Hard free-slot filter when required
         if req_free and not (item.has_free_slot or item.queue_position == 0):
             continue
 
@@ -106,7 +112,7 @@ def filter_and_rank_results(
         if max_q is not None and item.queue_position > max_q:
             continue
 
-        # Bitrate filters (only for lossy formats or if bitrate is present)
+        # Bitrate filters (lossy only)
         if ext != "flac":
             if min_br is not None and item.bitrate_kbps is not None and item.bitrate_kbps < min_br:
                 continue
@@ -116,7 +122,6 @@ def filter_and_rank_results(
         item.score = score_search_result(item, min_bitrate=min_br, preferred_format=pref_fmt)
         filtered.append(item)
 
-    # Sort descending by score
     filtered.sort(key=lambda x: x.score, reverse=True)
     return filtered
 
@@ -125,18 +130,48 @@ def select_best_candidate(
     results: list[SearchResultItem],
     min_bitrate: int | None = 320,
     preferred_format: str | None = "mp3",
+    exclude_user: str | None = None,
 ) -> tuple[SearchResultItem | None, str]:
-    """Selects the single optimal search result and provides the rationale."""
-    filter_opts = SearchFilter(
-        min_bitrate=min_bitrate,
-        preferred_format=preferred_format,
+    """Selects the single optimal search result and provides the rationale.
+
+    Selection priority (free-slot always preferred before any queued peer):
+    1. Free-slot peers matching preferred format + min bitrate
+    2. Free-slot peers matching preferred format (any bitrate)
+    3. Free-slot peers of any format
+    4. Queued peers matching preferred format (last resort)
+    """
+    filter_opts = SearchFilter(min_bitrate=min_bitrate, preferred_format=preferred_format)
+
+    # Pass 1: free slot + preferred format + bitrate
+    ranked = filter_and_rank_results(
+        results, filter_opts, exclude_user=exclude_user, require_free_slot=True
     )
-    ranked = filter_and_rank_results(results, filter_opts)
 
     if not ranked:
-        # Fallback without strict bitrate
+        # Pass 2: free slot + preferred format, relax bitrate
         ranked = filter_and_rank_results(
-            results, SearchFilter(preferred_format=preferred_format, min_bitrate=None)
+            results,
+            SearchFilter(preferred_format=preferred_format, min_bitrate=None),
+            exclude_user=exclude_user,
+            require_free_slot=True,
+        )
+
+    if not ranked:
+        # Pass 3: free slot, any format
+        ranked = filter_and_rank_results(
+            results,
+            SearchFilter(min_bitrate=None),
+            exclude_user=exclude_user,
+            require_free_slot=True,
+        )
+
+    if not ranked:
+        # Pass 4: last resort — queued peers, preferred format
+        ranked = filter_and_rank_results(
+            results,
+            SearchFilter(preferred_format=preferred_format, min_bitrate=None),
+            exclude_user=exclude_user,
+            require_free_slot=False,
         )
 
     if not ranked:

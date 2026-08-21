@@ -1,95 +1,84 @@
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from nicotine_mcp.engine import (
+    NicotineBridgeError,
     NicotineEngine,
-    _detect_system_nicotine_folders,
-    _map_transfer_status,
 )
-from nicotine_mcp.types import TransferStatusEnum
+from nicotine_mcp.install_plugin import install_plugin
 
 
-def test_map_transfer_status_values() -> None:
-    assert _map_transfer_status("Finished") == TransferStatusEnum.FINISHED
-    assert _map_transfer_status("completed") == TransferStatusEnum.FINISHED
-    assert _map_transfer_status("Getting status") == TransferStatusEnum.GETTING_STATUS
-    assert _map_transfer_status("Connecting") == TransferStatusEnum.CONNECTING
-    assert _map_transfer_status("Transferring") == TransferStatusEnum.DOWNLOADING
-    assert _map_transfer_status("Downloading") == TransferStatusEnum.DOWNLOADING
-    assert _map_transfer_status("Cancelled") == TransferStatusEnum.ABORTED
-    assert _map_transfer_status("Aborted") == TransferStatusEnum.ABORTED
-    assert _map_transfer_status("Connection timeout") == TransferStatusEnum.FAILED
-    assert _map_transfer_status("User logged off") == TransferStatusEnum.FAILED
-    assert _map_transfer_status("Queued, position 3") == TransferStatusEnum.QUEUED
+def test_engine_singleton_and_init() -> None:
+    engine = NicotineEngine.get_instance()
+    assert engine is not None
+    assert engine._custom_bridge_url is None
 
 
-def test_detect_system_nicotine_folders_macos(tmp_path: Path) -> None:
-    mac_app_support = tmp_path / "Library" / "Application Support" / "nicotine"
-    mac_app_support.mkdir(parents=True, exist_ok=True)
-    (mac_app_support / "config").write_text("[server]\n")
+def test_engine_get_connection_status_bridge_offline() -> None:
+    engine = NicotineEngine(bridge_url="http://127.0.0.1:9999")
+    status = engine.get_connection_status()
+    assert status.connected is False
+    assert status.active_downloads_count == 0
 
-    with (
-        patch("sys.platform", "darwin"),
-        patch("nicotine_mcp.engine.Path.home", return_value=tmp_path),
+
+def test_engine_http_request_error() -> None:
+    engine = NicotineEngine(bridge_url="http://127.0.0.1:9999")
+    with pytest.raises(
+        NicotineBridgeError, match="Unable to connect to Nicotine\\+ desktop client"
     ):
-        cfg, data = _detect_system_nicotine_folders()
-        assert "Library/Application Support/nicotine" in cfg.replace("\\", "/")
+        engine._http_request("status", timeout=0.1)
 
 
-def test_engine_login_callbacks() -> None:
-    engine = NicotineEngine(username="test_user", password="test_password")
-
-    # Test successful login event
-    engine._on_server_login(SimpleNamespace(success=True))
-    assert engine._is_connected
-    assert engine._login_error is None
-
-    # Test login failure event
-    engine._on_server_login(SimpleNamespace(success=False, reason="Invalid login"))
-    assert not engine._is_connected
-    assert engine._login_error == "Invalid login"
-
-    # Test disconnect event
-    engine._on_server_disconnect(SimpleNamespace())
-    assert not engine._is_connected
-
-    # Test invalid password event
-    engine._on_invalid_password()
-    assert engine._login_error == "Invalid password for user"
-
-    # Test invalid username event
-    engine._on_invalid_username()
-    assert engine._login_error == "Invalid username"
+def test_install_plugin_flow(tmp_path: Path) -> None:
+    with (
+        patch("nicotine_mcp.install_plugin.get_nicotine_plugins_dir", return_value=tmp_path),
+    ):
+        installed = install_plugin()
+        assert installed.exists()
+        assert (installed / "PLUGININFO").exists()
+        assert (installed / "__init__.py").exists()
 
 
-def test_engine_search_response_callback() -> None:
+def test_engine_enqueue_download_raises_on_failure() -> None:
+    """enqueue_download must raise NicotineBridgeError when bridge returns success=false."""
     engine = NicotineEngine()
-    results = []
+    with patch.object(
+        engine,
+        "_http_request",
+        return_value={"success": False, "message": "User is offline"},
+    ):
+        with pytest.raises(NicotineBridgeError, match="User is offline"):
+            engine.enqueue_download(user="offline_user", virtual_path="Music/Track.mp3")
 
-    def listener(item):
-        results.append(item)
 
-    token = 999
-    engine._search_listeners[token].append(listener)
+def test_search_and_rank_forwards_filter_params() -> None:
+    """search_and_rank must include file_type, min_bitrate, free_slot_only in the POST body."""
+    import asyncio
 
-    # Simulated incoming Soulseek message
-    msg = SimpleNamespace(
-        token=token,
-        username="peer1",
-        freeulslots=True,
-        ulspeed=250000,
-        inqueue=0,
-        list=[
-            ("Music/Artist - Track.mp3", 10000000, (320, False, 44100, 16), 240),
-        ],
-    )
+    engine = NicotineEngine()
+    captured: list[dict] = []
 
-    engine._on_file_search_response(msg)
+    def fake_http(endpoint, method="GET", data=None, timeout=10.0):  # type: ignore[no-untyped-def]
+        if endpoint == "search":
+            captured.append(data or {})
+        return []
 
-    assert len(results) == 1
-    assert results[0].user == "peer1"
-    assert results[0].filename == "Artist - Track.mp3"
-    assert results[0].bitrate_kbps == 320
-    assert results[0].has_free_slot is True
-    assert results[0].queue_position == 0
+    with patch.object(engine, "_http_request", side_effect=fake_http):
+        from nicotine_mcp.types import SearchFilter
+
+        asyncio.run(
+            engine.search_and_rank(
+                query="test",
+                filter_opts=SearchFilter(preferred_format="mp3", min_bitrate=320, require_free_slot=True),
+                timeout_seconds=0.1,
+            )
+        )
+
+    assert len(captured) == 1
+    payload = captured[0]
+    assert payload.get("file_type") == "mp3"
+    assert payload.get("min_bitrate") == 320
+    assert payload.get("free_slot_only") is True
+

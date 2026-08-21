@@ -1,6 +1,6 @@
 [project]
 name = "nicotine-plus-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "Stateless, local-only Model Context Protocol (MCP) server for Nicotine+ Soulseek client"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,13 +12,14 @@ dependencies = [
 
 [project.scripts]
 nicotine-mcp = "nicotine_mcp.__main__:main"
+nicotine-install-plugin = "nicotine_mcp.install_plugin:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/nicotine_mcp", "src/pynicotine"]
+packages = ["src/nicotine_mcp", "src/nicotine_plugin", "src/pynicotine"]
 
 [tool.ruff]
 line-length = 100
@@ -29,7 +30,7 @@ select = ["E", "F", "I", "UP", "B"]
 ignore = ["E501", "B008"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/nicotine_mcp/pynicotine/*" = ["ALL"]
+"src/pynicotine/*" = ["ALL"]
 
 [dependency-groups]
 dev = [

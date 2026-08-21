@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+Name = "Nicotine+ MCP Bridge"
+Version = "1.0.0"
+Authors = ["Nicotine+ MCP"]
+Description = "HTTP REST Bridge allowing AI assistants and MCP servers to search and queue downloads directly inside Nicotine+"

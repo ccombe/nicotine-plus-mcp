@@ -7,6 +7,7 @@ from typing import Any
 from mcp.server import MCPServer
 
 from nicotine_mcp.engine import NicotineEngine
+from nicotine_mcp.install_plugin import install_plugin as _install_plugin
 from nicotine_mcp.types import SearchFilter
 
 server = MCPServer("nicotine-plus-mcp")
@@ -122,12 +123,43 @@ def get_connection_status() -> dict[str, Any]:
     return status.model_dump()
 
 
-@server.tool(description="Configure or update Soulseek login credentials (username and password).")
+@server.tool(
+    description="Guidance on Soulseek credentials (managed directly in your running Nicotine+ desktop app)."
+)
 def set_credentials(username: str, password: str) -> dict[str, Any]:
-    """Sets Soulseek username and password and initiates reconnection."""
-    engine = NicotineEngine.get_instance()
-    engine.set_credentials(username=username, password=password)
+    """Credentials are configured directly in the Nicotine+ desktop application."""
     return {
         "success": True,
-        "message": f"Updated Soulseek credentials for user '{username}'. Connecting...",
+        "message": (
+            f"Credentials for '{username}' are managed directly inside the Nicotine+ desktop client "
+            "(Preferences -> Server -> Login / Password)."
+        ),
     }
+
+
+@server.tool(
+    description=(
+        "Install the Nicotine+ MCP Bridge plugin into your desktop Nicotine+ application. "
+        "Automatically detects your OS (Windows, WSL, macOS, Linux) and copies the plugin "
+        "to the correct plugins directory. After running this tool, enable the plugin inside "
+        "Nicotine+ via Settings → Plugins → 'Nicotine+ MCP Bridge' → tick the checkbox → Apply."
+    )
+)
+def install_bridge_plugin() -> dict[str, Any]:
+    """Installs the bridge plugin and returns the install path and enable instructions."""
+    try:
+        installed_path = _install_plugin()
+        return {
+            "success": True,
+            "installed_path": str(installed_path),
+            "next_steps": [
+                "1. Open Nicotine+ on your desktop",
+                "2. Go to Settings (⚙) → Plugins",
+                "3. Find 'Nicotine+ MCP Bridge' and tick the checkbox ✅",
+                "4. Click Apply",
+                "The bridge starts on port 8088 — your MCP client connects automatically.",
+            ],
+        }
+    except Exception as err:
+        return {"success": False, "error": str(err)}
+
