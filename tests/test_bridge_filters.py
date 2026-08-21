@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pytest
 
-
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 
@@ -49,8 +48,9 @@ def passes_filters(
         return False
     if min_bitrate is not None:
         br = item.get("bitrate_kbps")
-        if ext != "flac" and br is not None and int(br) < min_bitrate:  # type: ignore[arg-type]
-            return False
+        if ext != "flac" and br is not None and isinstance(br, (int, float, str)):
+            if int(br) < min_bitrate:
+                return False
     return True
 
 
@@ -104,15 +104,24 @@ def test_min_bitrate_not_enforced_for_flac() -> None:
 
 
 def test_free_slot_only_passes_when_free() -> None:
-    assert passes_filters(make_result(has_free_slot=True, queue_position=0), free_slot_only=True) is True
+    assert (
+        passes_filters(make_result(has_free_slot=True, queue_position=0), free_slot_only=True)
+        is True
+    )
 
 
 def test_free_slot_only_drops_when_queued() -> None:
-    assert passes_filters(make_result(has_free_slot=False, queue_position=3), free_slot_only=True) is False
+    assert (
+        passes_filters(make_result(has_free_slot=False, queue_position=3), free_slot_only=True)
+        is False
+    )
 
 
 def test_free_slot_false_allows_queued() -> None:
-    assert passes_filters(make_result(has_free_slot=False, queue_position=10), free_slot_only=False) is True
+    assert (
+        passes_filters(make_result(has_free_slot=False, queue_position=10), free_slot_only=False)
+        is True
+    )
 
 
 # ── combined filters ─────────────────────────────────────────────────────────

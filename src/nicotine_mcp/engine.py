@@ -12,6 +12,7 @@ from typing import Any
 
 from nicotine_mcp.search_helper import (
     filter_and_rank_results,
+    is_placeholder_query,
     select_best_candidate,
 )
 from nicotine_mcp.types import (
@@ -194,7 +195,7 @@ class NicotineEngine:
         except Exception:
             pass
 
-        ranked = filter_and_rank_results(items, filter_opts, exclude_user=my_user)
+        ranked = filter_and_rank_results(items, filter_opts, exclude_user=my_user, query=query)
         return ranked[:max_results]
 
     def enqueue_download(
@@ -269,59 +270,94 @@ class NicotineEngine:
         results: list[AutoDownloadSelection] = []
 
         for query in queries:
-            ranked = await self.search_and_rank(
-                query=query,
-                filter_opts=filter_opts,
-                timeout_seconds=timeout_per_search,
-                max_results=50,
-            )
-
-            my_user = None
-            try:
-                my_user = self.get_connection_status().username
-            except Exception:
-                pass
-
-            best, reason = select_best_candidate(
-                ranked,
-                min_bitrate=min_bitrate_kbps,
-                preferred_format=preferred_format,
-                exclude_user=my_user,
-            )
-            if best is None:
+            cleaned_query = (query or "").strip()
+            if not cleaned_query:
                 results.append(
                     AutoDownloadSelection(
                         query=query,
                         matched=False,
-                        selection_reason=reason,
+                        selection_reason="Empty or invalid query provided.",
                         download_enqueued=False,
                     )
                 )
                 continue
 
-            enqueued = False
-            error_msg = None
-            if auto_queue:
-                try:
-                    self.enqueue_download(
-                        user=best.user,
-                        virtual_path=best.virtual_path,
-                        size_bytes=best.size_bytes,
-                        bitrate=best.bitrate_kbps,
+            if is_placeholder_query(cleaned_query):
+                results.append(
+                    AutoDownloadSelection(
+                        query=query,
+                        matched=False,
+                        selection_reason=f"Placeholder query '{query}' (e.g. unknown track in setlist) skipped.",
+                        download_enqueued=False,
                     )
-                    enqueued = True
-                except Exception as err:
-                    error_msg = str(err)
-
-            results.append(
-                AutoDownloadSelection(
-                    query=query,
-                    matched=True,
-                    selected_file=best,
-                    selection_reason=reason,
-                    download_enqueued=enqueued,
-                    error=error_msg,
                 )
-            )
+                continue
+
+            try:
+                ranked = await self.search_and_rank(
+                    query=cleaned_query,
+                    filter_opts=filter_opts,
+                    timeout_seconds=timeout_per_search,
+                    max_results=50,
+                )
+
+                my_user = None
+                try:
+                    my_user = self.get_connection_status().username
+                except Exception:
+                    pass
+
+                best, reason = select_best_candidate(
+                    ranked,
+                    min_bitrate=min_bitrate_kbps,
+                    preferred_format=preferred_format,
+                    exclude_user=my_user,
+                    query=cleaned_query,
+                )
+                if best is None:
+                    results.append(
+                        AutoDownloadSelection(
+                            query=query,
+                            matched=False,
+                            selection_reason=reason,
+                            download_enqueued=False,
+                        )
+                    )
+                    continue
+
+                enqueued = False
+                error_msg = None
+                if auto_queue:
+                    try:
+                        self.enqueue_download(
+                            user=best.user,
+                            virtual_path=best.virtual_path,
+                            size_bytes=best.size_bytes,
+                            bitrate=best.bitrate_kbps,
+                        )
+                        enqueued = True
+                    except Exception as err:
+                        error_msg = str(err)
+
+                results.append(
+                    AutoDownloadSelection(
+                        query=query,
+                        matched=True,
+                        selected_file=best,
+                        selection_reason=reason,
+                        download_enqueued=enqueued,
+                        error=error_msg,
+                    )
+                )
+            except Exception as err:
+                results.append(
+                    AutoDownloadSelection(
+                        query=query,
+                        matched=False,
+                        selection_reason=f"Search failed: {err}",
+                        download_enqueued=False,
+                        error=str(err),
+                    )
+                )
 
         return results

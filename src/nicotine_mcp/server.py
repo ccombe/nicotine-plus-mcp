@@ -162,4 +162,3 @@ def install_bridge_plugin() -> dict[str, Any]:
         }
     except Exception as err:
         return {"success": False, "error": str(err)}
-

@@ -92,8 +92,7 @@ def install_plugin() -> Path:
 
     if not src_plugin_dir.exists():
         raise FileNotFoundError(
-            f"Bundled plugin not found at: {src_plugin_dir}\n"
-            "Please reinstall nicotine-plus-mcp."
+            f"Bundled plugin not found at: {src_plugin_dir}\nPlease reinstall nicotine-plus-mcp."
         )
 
     env = "WSL" if _is_wsl() else sys.platform

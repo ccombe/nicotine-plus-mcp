@@ -142,6 +142,102 @@ async def test_engine_auto_find_and_download_flow() -> None:
         assert selections[0].selected_file.user == "uploader1"
 
 
+@pytest.mark.asyncio
+async def test_engine_auto_find_and_download_batch_with_invalid_and_missing_entries() -> None:
+    """Test searching for multiple items where some succeed, some have no results (ID - ID), and some are empty."""
+    engine = NicotineEngine()
+
+    track1_item = SearchResultItem(
+        user="daft_fan",
+        virtual_path="Music/Daft Punk - One More Time.mp3",
+        filename="Daft Punk - One More Time.mp3",
+        folder="Music",
+        size_bytes=10000000,
+        extension="mp3",
+        bitrate_kbps=320,
+        has_free_slot=True,
+        queue_position=0,
+        upload_speed_bps=1000000,
+    )
+    track2_item = SearchResultItem(
+        user="kavinsky_fan",
+        virtual_path="Music/Kavinsky - Nightcall.mp3",
+        filename="Kavinsky - Nightcall.mp3",
+        folder="Music",
+        size_bytes=9000000,
+        extension="mp3",
+        bitrate_kbps=320,
+        has_free_slot=True,
+        queue_position=0,
+        upload_speed_bps=800000,
+    )
+
+    async def mock_search_and_rank(query: str, **kwargs: object) -> list[SearchResultItem]:
+        if "Daft Punk" in query:
+            return [track1_item]
+        elif "Kavinsky" in query:
+            return [track2_item]
+        elif "ID - ID" in query or "Unknown" in query:
+            return []  # No results found for placeholder query
+        elif "ErrorTrack" in query:
+            raise RuntimeError("Connection reset while searching")
+        return []
+
+    queries = [
+        "Daft Punk - One More Time",
+        "ID - ID",
+        "Kavinsky - Nightcall",
+        "   ",
+        "ErrorTrack - Boom",
+        "UnfindableTrack999",
+    ]
+
+    with (
+        patch.object(engine, "search_and_rank", side_effect=mock_search_and_rank),
+        patch.object(engine, "enqueue_download", return_value="ok"),
+    ):
+        selections = await engine.auto_find_and_download(queries=queries)
+
+        assert len(selections) == 6
+
+        # 1. Daft Punk matched & queued
+        assert selections[0].query == "Daft Punk - One More Time"
+        assert selections[0].matched is True
+        assert selections[0].download_enqueued is True
+        assert selections[0].selected_file is not None
+        assert selections[0].selected_file.user == "daft_fan"
+
+        # 2. ID - ID handled gracefully as placeholder (matched=False)
+        assert selections[1].query == "ID - ID"
+        assert selections[1].matched is False
+        assert selections[1].download_enqueued is False
+        assert selections[1].selected_file is None
+        assert "Placeholder query" in (selections[1].selection_reason or "")
+
+        # 3. Kavinsky matched & queued
+        assert selections[2].query == "Kavinsky - Nightcall"
+        assert selections[2].matched is True
+        assert selections[2].download_enqueued is True
+        assert selections[2].selected_file is not None
+        assert selections[2].selected_file.user == "kavinsky_fan"
+
+        # 4. Whitespace query rejected early
+        assert selections[3].matched is False
+        assert selections[3].download_enqueued is False
+        assert "Empty or invalid query" in (selections[3].selection_reason or "")
+
+        # 5. Errored query captured without breaking batch
+        assert selections[4].matched is False
+        assert selections[4].download_enqueued is False
+        assert "Search failed" in (selections[4].selection_reason or "")
+        assert "Connection reset" in (selections[4].error or "")
+
+        # 6. Unfindable query returns 0 results
+        assert selections[5].matched is False
+        assert selections[5].download_enqueued is False
+        assert "No suitable search results" in (selections[5].selection_reason or "")
+
+
 def test_nicotine_bridge_url_env_var_takes_priority(monkeypatch: pytest.MonkeyPatch) -> None:
     """NICOTINE_BRIDGE_URL must be the first candidate tried."""
     from nicotine_mcp.engine import _get_candidate_bridge_urls
@@ -164,4 +260,3 @@ def test_nicotine_bridge_url_env_var_used_for_request(monkeypatch: pytest.Monkey
         if mock_open.call_args:
             attempted_url = str(mock_open.call_args[0][0].full_url)
             assert "10.0.0.1" in attempted_url
-

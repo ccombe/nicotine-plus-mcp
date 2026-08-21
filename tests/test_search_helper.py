@@ -4,6 +4,7 @@ import pytest
 
 from nicotine_mcp.search_helper import (
     filter_and_rank_results,
+    is_placeholder_query,
     score_search_result,
     select_best_candidate,
 )
@@ -11,6 +12,24 @@ from nicotine_mcp.types import (
     SearchFilter,
     SearchResultItem,
 )
+
+
+def test_is_placeholder_query() -> None:
+    assert is_placeholder_query("ID - ID") is True
+    assert is_placeholder_query("ID-ID") is True
+    assert is_placeholder_query("[ID] - [ID]") is True
+    assert is_placeholder_query("??? - ???") is True
+    assert is_placeholder_query("Unknown - Unknown") is True
+    assert is_placeholder_query("ID") is True
+    assert is_placeholder_query("   ") is True
+    assert is_placeholder_query("") is True
+    assert is_placeholder_query("TBA") is True
+    assert is_placeholder_query("TBA - TBA") is True
+
+    # Real queries should not be placeholders
+    assert is_placeholder_query("Daft Punk - One More Time") is False
+    assert is_placeholder_query("Kavinsky - Nightcall") is False
+    assert is_placeholder_query("Justice - Genesis") is False
 
 
 @pytest.fixture
@@ -249,7 +268,9 @@ def test_mp3_scores_higher_than_flac_when_mp3_preferred() -> None:
     )
     mp3_score = score_search_result(mp3_item, preferred_format="mp3")
     flac_score = score_search_result(flac_item, preferred_format="mp3")
-    assert mp3_score > flac_score, f"mp3 ({mp3_score}) should beat flac ({flac_score}) when mp3 preferred"
+    assert mp3_score > flac_score, (
+        f"mp3 ({mp3_score}) should beat flac ({flac_score}) when mp3 preferred"
+    )
 
 
 def test_select_best_candidate_free_slot_beats_queued_higher_quality() -> None:
@@ -278,7 +299,8 @@ def test_select_best_candidate_free_slot_beats_queued_higher_quality() -> None:
         queue_position=0,
         upload_speed_bps=100_000,
     )
-    best, reason = select_best_candidate([queued_320, free_128], preferred_format="mp3", min_bitrate=None)
+    best, reason = select_best_candidate(
+        [queued_320, free_128], preferred_format="mp3", min_bitrate=None
+    )
     assert best is not None
     assert best.user == "free_user", f"Expected free-slot user, got '{best.user}'. Reason: {reason}"
-
