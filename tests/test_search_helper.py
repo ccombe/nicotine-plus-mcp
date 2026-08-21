@@ -123,8 +123,11 @@ def test_score_flac_24bit() -> None:
         size_bytes=100,
         extension="flac",
         bit_depth=24,
+        has_free_slot=True,
+        queue_position=0,
+        upload_speed_bps=1_000_000,
     )
-    assert score_search_result(item) > 600.0
+    assert score_search_result(item, preferred_format="flac") > 2000.0
 
 
 def test_score_bitrate_penalty() -> None:

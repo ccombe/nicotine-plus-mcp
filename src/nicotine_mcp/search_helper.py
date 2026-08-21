@@ -108,15 +108,20 @@ def score_search_result(
         else:
             score += bitrate * 0.3
 
-    # --- Queue: free slot gets a dominant bonus; queued is penalised heavily ---
-    if item.has_free_slot or item.queue_position == 0:
+    # --- Queue & Free Slot ---
+    if item.has_free_slot:
         score += 2000.0
     else:
-        score -= item.queue_position * 50.0
+        # Heavily penalize anyone without a free slot
+        score -= 500.0 + (max(item.queue_position, 1) * 50.0)
 
-    # --- Upload speed bonus (capped so it doesn't override format preference) ---
+    # --- Upload speed bonus / zero speed penalty ---
     speed_kbps = item.upload_speed_bps / 1024.0
-    score += min(speed_kbps, 5000.0) * 0.1
+    if item.upload_speed_bps > 0:
+        score += min(speed_kbps, 5000.0) * 0.2
+    else:
+        # Zero upload speed reported: likely unresponsive or closed
+        score -= 300.0
 
     return round(score, 2)
 
@@ -161,8 +166,8 @@ def filter_and_rank_results(
         if pref_fmt in {"mp3", "flac"} and ext not in {"mp3", "flac"}:
             continue
 
-        # Hard free-slot filter when required
-        if req_free and not (item.has_free_slot or item.queue_position == 0):
+        # Hard free-slot filter when required: must strictly have free slot and 0 queue
+        if req_free and not (item.has_free_slot and item.queue_position == 0):
             continue
 
         # Max queue filter

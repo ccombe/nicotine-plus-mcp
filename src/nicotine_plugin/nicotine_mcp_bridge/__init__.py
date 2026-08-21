@@ -277,7 +277,7 @@ class Plugin(BasePlugin):
         results = []
         for transfer in list(self.core.downloads.transfers.values()):
             try:
-                user = str(getattr(transfer, "user", "") or "")
+                user = str(getattr(transfer, "username", getattr(transfer, "user", "")) or "")
                 vpath = str(getattr(transfer, "virtual_path", "") or "")
                 filename = vpath.replace("/", "\\").rpartition("\\")[2] or vpath
                 size = int(getattr(transfer, "size", 0) or 0)
@@ -297,7 +297,17 @@ class Plugin(BasePlugin):
                     st = "PAUSED"
                 elif any(
                     term in status_lower
-                    for term in ("closed", "timeout", "error", "logged off", "failed")
+                    for term in (
+                        "closed",
+                        "timeout",
+                        "error",
+                        "logged off",
+                        "failed",
+                        "not shared",
+                        "denied",
+                        "cancelled",
+                        "filtered",
+                    )
                 ):
                     st = "FAILED"
                 else:
