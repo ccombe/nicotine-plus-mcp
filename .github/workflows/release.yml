@@ -1,7 +1,10 @@
-name: Release
+name: Release & Auto-Version
 
 on:
   push:
+    branches:
+      - master
+      - main
     tags:
       - "v*"
 
@@ -9,12 +12,15 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    name: Build & Publish Release
+  auto-release:
+    name: Auto Release on PR Merge
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
@@ -25,16 +31,50 @@ jobs:
       - name: Set up Python
         run: uv python install 3.11
 
-      - name: Install dependencies & verify tests
+      - name: Verify Linting & Tests
         run: |
           uv sync --all-groups
+          uv run ruff check src/nicotine_mcp tests
+          uv run ruff format --check src/nicotine_mcp tests
           uv run pytest
 
-      - name: Build distributions (wheel & sdist)
+      - name: Extract Version from pyproject.toml
+        id: get_version
+        run: |
+          VERSION=$(grep -m 1 '^version = ' pyproject.toml | cut -d '"' -f 2)
+          echo "VERSION=${VERSION}" >> $GITHUB_OUTPUT
+          echo "Extracted version: ${VERSION}"
+
+      - name: Check if Tag Exists
+        id: check_tag
+        run: |
+          TAG_NAME="v${{ steps.get_version.outputs.VERSION }}"
+          if git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "Tag $TAG_NAME already exists. Skipping release creation."
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "Tag $TAG_NAME is new. Proceeding to create release."
+          fi
+
+      - name: Create Git Tag if Missing
+        if: steps.check_tag.outputs.exists == 'false'
+        run: |
+          TAG_NAME="v${{ steps.get_version.outputs.VERSION }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG_NAME" -m "Release $TAG_NAME"
+          git push origin "$TAG_NAME"
+
+      - name: Build Package (Wheel & Sdist)
+        if: steps.check_tag.outputs.exists == 'false'
         run: uv build
 
       - name: Create GitHub Release
+        if: steps.check_tag.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: "v${{ steps.get_version.outputs.VERSION }}"
+          name: "Release v${{ steps.get_version.outputs.VERSION }}"
           files: dist/*
           generate_release_notes: true

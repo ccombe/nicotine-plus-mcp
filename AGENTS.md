@@ -1,0 +1,28 @@
+# Instructions for AI Agents Working on This Repository
+
+## 🛠️ Development & Tooling Standards
+- **Package Manager**: Use `uv` for all environment management, dependency resolution, and running commands (`uv run <cmd>`, `uv add <pkg>`).
+- **Code Formatting & Linting**: Use `ruff`. Always run:
+  ```bash
+  uv run ruff check src/nicotine_mcp tests
+  uv run ruff format --check src/nicotine_mcp tests
+  ```
+- **Testing**: Always run `uv run pytest` before submitting changes.
+- **Type Safety**: Maintain strict type annotations across `src/nicotine_mcp/`.
+
+---
+
+## 🚀 Automated Release & PR Process
+
+This repository features **automated release tagging and publishing**:
+
+1. **Version Bumping in PRs**:
+   - Whenever you prepare a Pull Request or make substantive changes, bump the version according to Semantic Versioning (`patch` for bug fixes/small improvements, `minor` for new features, `major` for breaking changes):
+     - In [`pyproject.toml`](file:///home/chris/projects/nicotine-plus-mcp/pyproject.toml): `version = "x.y.z"`
+     - In [`src/nicotine_mcp/__init__.py`](file:///home/chris/projects/nicotine-plus-mcp/src/nicotine_mcp/__init__.py): `__version__ = "x.y.z"`
+2. **Automated Publishing on Merge**:
+   - When the PR is merged into `master`, the `.github/workflows/release.yml` GitHub Actions workflow will automatically:
+     - Detect the new version number in `pyproject.toml`.
+     - Create and push the corresponding git tag (e.g. `vx.y.z`).
+     - Build the distribution wheels and source archives via `uv build`.
+     - Publish a GitHub Release with auto-generated release notes and changelogs.
