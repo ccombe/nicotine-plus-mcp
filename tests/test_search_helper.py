@@ -3,6 +3,8 @@
 import pytest
 
 from nicotine_mcp.search_helper import (
+    clean_track_query,
+    clean_tracklist,
     filter_and_rank_results,
     is_placeholder_query,
     score_search_result,
@@ -12,6 +14,39 @@ from nicotine_mcp.types import (
     SearchFilter,
     SearchResultItem,
 )
+
+
+def test_clean_track_query() -> None:
+    assert (
+        clean_track_query("[0:31](https://youtube.com/watch?v=123) Midland - Final Credits")
+        == "Midland - Final Credits"
+    )
+    assert clean_track_query("1. Daft Punk - One More Time") == "Daft Punk - One More Time"
+    assert clean_track_query("[05:40] Kavinsky - Nightcall") == "Kavinsky - Nightcall"
+    assert clean_track_query("14:30 Hardsoul - Back Together") == "Hardsoul - Back Together"
+    assert clean_track_query("https://youtube.com/watch?v=xyz") == ""
+
+
+def test_clean_tracklist_markdown_and_raw_timestamps() -> None:
+    raw = "[0:31](https://youtube.com/1) Artist1 - Track1 [5:40](https://youtube.com/2) Artist2 - Track2 10:05 Artist3 - Track3"
+    cleaned = clean_tracklist(raw)
+    assert len(cleaned) == 3
+    assert cleaned[0] == "Artist1 - Track1"
+    assert cleaned[1] == "Artist2 - Track2"
+    assert cleaned[2] == "Artist3 - Track3"
+
+
+def test_clean_tracklist_from_list_of_lines() -> None:
+    lines = [
+        "[0:31](https://youtube.com/watch?v=123) Midland - Final Credits",
+        "05:40 Lucas Aoki, sone. - Adagio",
+        "10:05 ID - ID",
+    ]
+    cleaned = clean_tracklist(lines)
+    assert len(cleaned) == 3
+    assert cleaned[0] == "Midland - Final Credits"
+    assert cleaned[1] == "Lucas Aoki, sone. - Adagio"
+    assert cleaned[2] == "ID - ID"
 
 
 def test_is_placeholder_query() -> None:

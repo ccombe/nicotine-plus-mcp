@@ -2,10 +2,55 @@
 
 from __future__ import annotations
 
+import re
+
 from nicotine_mcp.types import (
     SearchFilter,
     SearchResultItem,
 )
+
+
+def clean_track_query(raw_query: str) -> str:
+    """Cleans a single track query, stripping URLs, timestamps, markdown links, and leading track numbers."""
+    if not raw_query:
+        return ""
+    # Strip markdown links [0:31](...) -> ""
+    cleaned = re.sub(r"\[\d+(?::\d+){1,2}\]\([^\)]*\)", "", raw_query)
+    # Strip raw URLs
+    cleaned = re.sub(r"https?://\S+", "", cleaned)
+    # Strip bracketed timestamps e.g. [0:31] or leading timestamps 0:31
+    cleaned = re.sub(r"\[\d+(?::\d+){1,2}\]", "", cleaned)
+    cleaned = re.sub(r"^\s*\d+(?::\d+){1,2}\s*", "", cleaned)
+    # Strip leading track numbers e.g. 1., 01 -, #1
+    cleaned = re.sub(r"^\s*[\d\.\-\)\#]+\s*", "", cleaned)
+    return cleaned.strip(" \t\n\r-_,")
+
+
+def clean_tracklist(raw_input: str | list[str]) -> list[str]:
+    """Parses a tracklist string or list of lines containing timestamps, markdown YouTube links, etc. into individual track names."""
+    if not raw_input:
+        return []
+
+    if isinstance(raw_input, list):
+        combined = "\n".join(str(item) for item in raw_input)
+    else:
+        combined = str(raw_input)
+
+    # Convert markdown links [0:31](url) -> newline marker \n[0:31]
+    cleaned_text = re.sub(r"\[(\d+(?::\d+){1,2})\]\([^\)]*\)", r"\n[\1] ", combined)
+    # Strip URLs
+    cleaned_text = re.sub(r"https?://\S+", "", cleaned_text)
+
+    # Split by lines or bracketed timestamps [xx:xx] or start-of-line timestamps
+    pattern = r"(?:\r?\n|\s+)(?:\[\d+(?::\d+){1,2}\]|\b\d+(?::\d{2}){1,2}\b)|(?:\r?\n)+"
+    parts = re.split(pattern, "\n" + cleaned_text)
+
+    tracks: list[str] = []
+    for p in parts:
+        cleaned = clean_track_query(p)
+        if cleaned:
+            tracks.append(cleaned)
+    return tracks
 
 
 def is_placeholder_query(query: str) -> bool:

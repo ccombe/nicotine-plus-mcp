@@ -11,6 +11,8 @@ import urllib.request
 from typing import Any
 
 from nicotine_mcp.search_helper import (
+    clean_track_query,
+    clean_tracklist,
     filter_and_rank_results,
     is_placeholder_query,
     select_best_candidate,
@@ -267,9 +269,18 @@ class NicotineEngine:
             preferred_format=preferred_format,
         )
 
+        # If a single multiline/delimited tracklist string was passed, expand it into tracks
+        if len(queries) == 1 and any(
+            marker in queries[0] for marker in ("\n", "](http", "http://", "https://")
+        ):
+            parsed_queries = clean_tracklist(queries[0])
+        else:
+            # Clean each individual query item
+            parsed_queries = [clean_track_query(q) if q.strip() else "" for q in queries]
+
         results: list[AutoDownloadSelection] = []
 
-        for query in queries:
+        for query in parsed_queries:
             cleaned_query = (query or "").strip()
             if not cleaned_query:
                 results.append(
