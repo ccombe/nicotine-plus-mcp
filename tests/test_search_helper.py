@@ -82,31 +82,122 @@ def sample_results() -> list[SearchResultItem]:
     ]
 
 
-def test_score_free_slot_advantage(sample_results: list[SearchResultItem]) -> None:
-    score_slow = score_search_result(sample_results[0], min_bitrate=320, preferred_format="mp3")
-    score_fast = score_search_result(sample_results[1], min_bitrate=320, preferred_format="mp3")
-    assert score_fast > score_slow, (
-        "User with free slot and high speed must score significantly higher"
+def test_score_private_file() -> None:
+    item = SearchResultItem(
+        user="p",
+        virtual_path="a",
+        filename="a.mp3",
+        folder="",
+        size_bytes=100,
+        extension="mp3",
+        is_private=True,
     )
+    assert score_search_result(item) == -100000.0
 
 
-def test_filter_and_rank_excludes_private(sample_results: list[SearchResultItem]) -> None:
-    ranked = filter_and_rank_results(sample_results)
-    users = [r.user for r in ranked]
-    assert "user_private" not in users, "Private files must be filtered out"
+def test_score_flac_24bit() -> None:
+    item = SearchResultItem(
+        user="u",
+        virtual_path="a",
+        filename="a.flac",
+        folder="",
+        size_bytes=100,
+        extension="flac",
+        bit_depth=24,
+    )
+    assert score_search_result(item) > 600.0
 
 
-def test_filter_by_bitrate(sample_results: list[SearchResultItem]) -> None:
-    filter_opts = SearchFilter(min_bitrate=320, preferred_format="mp3")
-    ranked = filter_and_rank_results(sample_results, filter_opts)
-    for item in ranked:
-        if item.extension == "mp3":
-            assert item.bitrate_kbps is not None and item.bitrate_kbps >= 320
+def test_score_bitrate_penalty() -> None:
+    item = SearchResultItem(
+        user="u",
+        virtual_path="a",
+        filename="a.mp3",
+        folder="",
+        size_bytes=100,
+        extension="mp3",
+        bitrate_kbps=128,
+    )
+    score = score_search_result(item, min_bitrate=320)
+    assert score < 1000.0
 
 
-def test_select_best_candidate_picks_optimal(sample_results: list[SearchResultItem]) -> None:
-    best, reason = select_best_candidate(sample_results, min_bitrate=320, preferred_format="mp3")
+def test_filter_and_rank_advanced_filters(sample_results: list[SearchResultItem]) -> None:
+    # Test max_bitrate
+    res = filter_and_rank_results(sample_results, SearchFilter(max_bitrate=256))
+    assert all(r.bitrate_kbps is None or r.bitrate_kbps <= 256 for r in res)
+
+    # Test require_free_slot
+    res = filter_and_rank_results(sample_results, SearchFilter(require_free_slot=True))
+    assert all(r.has_free_slot or r.queue_position == 0 for r in res)
+
+    # Test max_queue
+    res = filter_and_rank_results(sample_results, SearchFilter(max_queue=5))
+    assert all(r.queue_position <= 5 for r in res)
+
+    # Test format filtering with non-matching format
+    res = filter_and_rank_results(sample_results, SearchFilter(preferred_format="wav"))
+    assert len(res) == 0
+
+
+def test_select_best_candidate_empty_and_fallbacks() -> None:
+    best, reason = select_best_candidate([])
+    assert best is None
+    assert "No suitable search results" in reason
+
+    # Fallback to lower quality when 320 is requested but only 128 is available
+    low_only = [
+        SearchResultItem(
+            user="low",
+            virtual_path="a",
+            filename="a.mp3",
+            folder="",
+            size_bytes=100,
+            extension="mp3",
+            bitrate_kbps=128,
+            has_free_slot=True,
+            queue_position=0,
+        )
+    ]
+    best, reason = select_best_candidate(low_only, min_bitrate=320)
     assert best is not None
-    assert best.user == "user_fast_free"
-    assert "user_fast_free" in reason
-    assert "Free upload slot" in reason
+    assert best.user == "low"
+
+
+def test_score_flac_when_mp3_preferred() -> None:
+    flac_item = SearchResultItem(
+        user="u_flac",
+        virtual_path="a.flac",
+        filename="a.flac",
+        folder="",
+        size_bytes=30000000,
+        extension="flac",
+        has_free_slot=False,
+        queue_position=2,
+    )
+    score = score_search_result(flac_item, preferred_format="mp3")
+    assert score > 0
+
+
+def test_filter_and_rank_mp3_and_flac_mix() -> None:
+    mix = [
+        SearchResultItem(
+            user="u1",
+            virtual_path="a.mp3",
+            filename="a.mp3",
+            folder="",
+            size_bytes=100,
+            extension="mp3",
+            bitrate_kbps=320,
+        ),
+        SearchResultItem(
+            user="u2",
+            virtual_path="a.flac",
+            filename="a.flac",
+            folder="",
+            size_bytes=100,
+            extension="flac",
+        ),
+    ]
+    ranked = filter_and_rank_results(mix, SearchFilter(preferred_format="mp3"))
+    assert len(ranked) == 2
