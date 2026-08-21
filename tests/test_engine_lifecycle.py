@@ -37,8 +37,11 @@ async def test_engine_singleton_and_init(tmp_path: Path) -> None:
 async def test_engine_ensure_connected_success() -> None:
     engine = NicotineEngine(username="user", password="password")
     engine._is_connected = True
-    # Should return immediately without error
-    await engine.ensure_connected()
+    with (
+        patch.object(Core, "start"),
+        patch.object(Core, "init_components"),
+    ):
+        await engine.ensure_connected()
 
 
 @pytest.mark.asyncio
