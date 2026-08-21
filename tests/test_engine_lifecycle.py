@@ -2,12 +2,12 @@
 
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from nicotine_mcp.engine import NicotineEngine
-from nicotine_mcp.types import TransferStatusEnum
+from nicotine_mcp.types import SearchResultItem, TransferStatusEnum
 from pynicotine.core import Core
 from pynicotine.transfers import TransferStatus
 
@@ -151,3 +151,53 @@ async def test_engine_get_connection_status(tmp_path: Path) -> None:
         assert status.connected is True
         assert status.username == "user1"
         assert status.server_address == "server.slsknet.org:2242"
+
+
+@pytest.mark.asyncio
+async def test_engine_search_and_rank(tmp_path: Path) -> None:
+    engine = NicotineEngine(download_dir=str(tmp_path))
+    mock_item = SearchResultItem(
+        user="peer1",
+        virtual_path="Music/Track.mp3",
+        filename="Track.mp3",
+        folder="Music",
+        size_bytes=10000000,
+        extension="mp3",
+        bitrate_kbps=320,
+        has_free_slot=True,
+        queue_position=0,
+        upload_speed_bps=500000,
+    )
+    with patch.object(engine, "search", AsyncMock(return_value=[mock_item])):
+        ranked = await engine.search_and_rank(query="Track", max_results=10)
+        assert len(ranked) == 1
+        assert ranked[0].filename == "Track.mp3"
+
+
+@pytest.mark.asyncio
+async def test_engine_auto_find_and_download_flow(tmp_path: Path) -> None:
+    engine = NicotineEngine(download_dir=str(tmp_path))
+    mock_item = SearchResultItem(
+        user="uploader1",
+        virtual_path="Music/Track.mp3",
+        filename="Track.mp3",
+        folder="Music",
+        size_bytes=10000000,
+        extension="mp3",
+        bitrate_kbps=320,
+        has_free_slot=True,
+        queue_position=0,
+        upload_speed_bps=500000,
+    )
+    with (
+        patch.object(engine, "search", AsyncMock(return_value=[mock_item])),
+        patch.object(
+            engine, "enqueue_download", MagicMock(return_value="uploader1:Music/Track.mp3")
+        ),
+    ):
+        selections = await engine.auto_find_and_download(queries=["Track", "   "])
+        assert len(selections) == 1
+        assert selections[0].matched is True
+        assert selections[0].download_enqueued is True
+        assert selections[0].selected_file is not None
+        assert selections[0].selected_file.user == "uploader1"

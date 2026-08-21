@@ -7,20 +7,12 @@ from pynicotine.slskmessages import UserStatus
 
 
 class Plugin(BasePlugin):
-
     def __init__(self, *args, **kwargs):
 
         super().__init__(*args, **kwargs)
 
-        self.settings = {
-            "users": []
-        }
-        self.metasettings = {
-            "users": {
-                "description": "Username",
-                "type": "list string"
-            }
-        }
+        self.settings = {"users": []}
+        self.metasettings = {"users": {"description": "Username", "type": "list string"}}
         self.processed_users = set()
 
     def browse_user(self, user):

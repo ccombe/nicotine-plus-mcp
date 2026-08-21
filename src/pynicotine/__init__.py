@@ -31,46 +31,45 @@ def check_arguments():
     import argparse
 
     parser = argparse.ArgumentParser(
-        prog="nicotine", description=_("Graphical client for the Soulseek peer-to-peer network"),
-        epilog=_("Website: %s") % __website_url__, add_help=False
+        prog="nicotine",
+        description=_("Graphical client for the Soulseek peer-to-peer network"),
+        epilog=_("Website: %s") % __website_url__,
+        add_help=False,
     )
 
     # Visible arguments
+    parser.add_argument("-h", "--help", action="help", help=_("show this help message and exit"))
     parser.add_argument(
-        "-h", "--help", action="help",
-        help=_("show this help message and exit")
+        "-c", "--config", metavar=_("file"), help=_("use non-default configuration file")
     )
     parser.add_argument(
-        "-c", "--config", metavar=_("file"),
-        help=_("use non-default configuration file")
+        "-u",
+        "--user-data",
+        metavar=_("folder"),
+        help=_("alternative folder for user data and plugins"),
     )
     parser.add_argument(
-        "-u", "--user-data", metavar=_("folder"),
-        help=_("alternative folder for user data and plugins")
+        "-s", "--hidden", action="store_true", help=_("start the program without showing window")
     )
     parser.add_argument(
-        "-s", "--hidden", action="store_true",
-        help=_("start the program without showing window")
+        "-b", "--bindip", metavar=_("address"), help=_("bind connections to the given IP address")
     )
     parser.add_argument(
-        "-b", "--bindip", metavar=_("address"),
-        help=_("bind connections to the given IP address")
+        "-l", "--port", metavar=_("port"), type=int, help=_("listen on the given port")
+    )
+    parser.add_argument("-r", "--rescan", action="store_true", help=_("rescan shared files"))
+    parser.add_argument(
+        "-n",
+        "--headless",
+        action="store_true",
+        help=_("start the program in headless mode (no GUI)"),
     )
     parser.add_argument(
-        "-l", "--port", metavar=_("port"), type=int,
-        help=_("listen on the given port")
-    )
-    parser.add_argument(
-        "-r", "--rescan", action="store_true",
-        help=_("rescan shared files")
-    )
-    parser.add_argument(
-        "-n", "--headless", action="store_true",
-        help=_("start the program in headless mode (no GUI)")
-    )
-    parser.add_argument(
-        "-v", "--version", action="version", version=f"{__application_name__} {__version__}",
-        help=_("display version and exit")
+        "-v",
+        "--version",
+        action="version",
+        version=f"{__application_name__} {__version__}",
+        help=_("display version and exit"),
     )
 
     # Disables critical error dialog; used for integration tests
@@ -78,8 +77,7 @@ def check_arguments():
 
     # Raw version used for CI builds
     parser.add_argument(
-        "--ci-version", action="version", version=__version__,
-        help=argparse.SUPPRESS
+        "--ci-version", action="version", version=__version__, help=argparse.SUPPRESS
     )
 
     # Disables features that require external applications, useful for e.g. Docker containers
@@ -113,7 +111,7 @@ def check_python_version():
         return _("""You are using an unsupported version of Python (%(old_version)s).
 You should install Python %(min_version)s or newer.""") % {
             "old_version": ".".join(str(x) for x in sys.version_info[:3]),
-            "min_version": ".".join(str(x) for x in python_version)
+            "min_version": ".".join(str(x) for x in python_version),
         }
 
     return None
@@ -130,6 +128,7 @@ def set_up_python():
     if is_frozen and sys.platform == "win32":
         # Prioritize dlls in the 'lib' subfolder over system dlls, to avoid issues with conflicting dlls
         import ctypes
+
         executable_folder = os.path.dirname(sys.executable)
         ctypes.windll.kernel32.SetDllDirectoryW(os.path.join(executable_folder, "lib"))
 
@@ -141,6 +140,7 @@ def rename_process(new_name, debug_info=False):
     # Renaming ourselves for pkill et al.
     try:
         import ctypes
+
         # GNU/Linux style
         libc = ctypes.CDLL(None)
         libc.prctl(15, new_name, 0, 0, 0)
@@ -151,6 +151,7 @@ def rename_process(new_name, debug_info=False):
 
         try:
             import ctypes
+
             # BSD style
             libc = ctypes.CDLL(None)
             libc.setproctitle(new_name)
@@ -196,12 +197,13 @@ def run():
 
     core.init_components(
         enabled_components={"signal_handler", "cli", "shares"} if rescan else None,
-        isolated_mode=isolated_mode
+        isolated_mode=isolated_mode,
     )
 
     # Dump tracebacks for C modules (in addition to pure Python code)
     try:
         import faulthandler
+
         faulthandler.enable()
 
     except Exception as error:
@@ -216,6 +218,7 @@ def run():
     # Initialize GTK-based GUI
     if not headless:
         from pynicotine import gtkgui as application
+
         exit_code = application.run(hidden, ci_mode, isolated_mode, multi_instance)
 
         if exit_code is not None:
@@ -223,6 +226,7 @@ def run():
 
     # Run without a GUI
     from pynicotine import headless as application
+
     return application.run()
 
 

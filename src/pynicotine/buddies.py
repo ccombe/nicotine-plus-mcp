@@ -11,11 +11,20 @@ from pynicotine.slskmessages import UserStatus
 
 
 class Buddy:
-    __slots__ = ("username", "note", "notify_status", "is_prioritized", "is_trusted", "last_seen",
-                 "country", "status")
+    __slots__ = (
+        "username",
+        "note",
+        "notify_status",
+        "is_prioritized",
+        "is_trusted",
+        "last_seen",
+        "country",
+        "status",
+    )
 
-    def __init__(self, username, note, notify_status, is_prioritized, is_trusted, last_seen,
-                 country, status):
+    def __init__(
+        self, username, note, notify_status, is_prioritized, is_trusted, last_seen, country, status
+    ):
 
         self.username = username
         self.note = note
@@ -41,7 +50,7 @@ class Buddies:
             ("server-disconnect", self._server_disconnect),
             ("start", self._start),
             ("user-country", self._user_country),
-            ("user-status", self._user_status)
+            ("user-status", self._user_status),
         ):
             events.connect(event_name, callback)
 
@@ -108,7 +117,7 @@ class Buddies:
                 is_trusted=is_trusted,
                 last_seen=last_seen,
                 country=country,
-                status=UserStatus.OFFLINE
+                status=UserStatus.OFFLINE,
             )
 
         self._allow_saving_buddies = True
@@ -153,7 +162,7 @@ class Buddies:
             is_trusted=is_trusted,
             last_seen=last_seen,
             country=country,
-            status=status
+            status=status,
         )
 
         if config.sections["words"]["buddies"]:
@@ -255,15 +264,17 @@ class Buddies:
         user_rows = []
 
         for username, user_data in self.users.items():
-            user_rows.append([
-                username,
-                user_data.note,
-                user_data.notify_status,
-                user_data.is_prioritized,
-                user_data.is_trusted,
-                user_data.last_seen,
-                user_data.country
-            ])
+            user_rows.append(
+                [
+                    username,
+                    user_data.note,
+                    user_data.notify_status,
+                    user_data.is_prioritized,
+                    user_data.is_trusted,
+                    user_data.last_seen,
+                    user_data.country,
+                ]
+            )
 
         config.sections["server"]["userlist"] = user_rows
         config.write_configuration()
@@ -298,4 +309,6 @@ class Buddies:
             status_text = _("%(user)s is offline")
 
         log.add(status_text, {"user": username})
-        core.notifications.show_notification(status_text % {"user": username}, title=_("Buddy Status"))
+        core.notifications.show_notification(
+            status_text % {"user": username}, title=_("Buddy Status")
+        )

@@ -25,7 +25,6 @@ from pynicotine.events import events
 
 
 class CLIInputProcessor(Thread):
-
     def __init__(self):
 
         super().__init__(name="CLIInputProcessor", daemon=True)
@@ -74,7 +73,7 @@ class CLIInputProcessor(Thread):
 
         callback = self.prompt_callback
         input_func = getpass if self.prompt_silent else input
-        self.has_custom_prompt = (callback is not None)
+        self.has_custom_prompt = callback is not None
 
         user_input = input_func(f"\r{self.prompt_message}")
 
@@ -119,6 +118,7 @@ class CLI:
 
         try:
             import termios  # pylint: disable=import-error
+
             self._tty_attributes = termios.tcgetattr(sys.stdin)
 
         except Exception:
@@ -131,7 +131,7 @@ class CLI:
 
         for event_name, callback in (
             ("cli-prompt-finished", self._cli_prompt_finished),
-            ("log-message", self._log_message)
+            ("log-message", self._log_message),
         ):
             events.connect(event_name, callback)
 

@@ -61,8 +61,8 @@ class NATPMP(BaseImplementation):
                 _sec_since_epoch,
                 _private_port,
                 _public_port,
-                _lease_duration
-            ) = struct.unpack('!BBHIHHI', message)
+                _lease_duration,
+            ) = struct.unpack("!BBHIHHI", message)
 
         def __bytes__(self):
             return self.message
@@ -88,19 +88,19 @@ class NATPMP(BaseImplementation):
 
             log.add_debug(
                 "NAT-PMP: Portmap request attempt %s of %s to gateway %s, port %s: %s",
-                (num_attempt, NATPMP.REQUEST_ATTEMPTS, ip_address, port, msg)
+                (num_attempt, NATPMP.REQUEST_ATTEMPTS, ip_address, port, msg),
             )
 
         def __bytes__(self):
 
             return struct.pack(
-                '!BBHHHI',
+                "!BBHHHI",
                 self.VERSION,
                 self.TCP_OP_CODE,
                 self.RESERVED_VALUE,
                 self._private_port,
                 self._public_port,
-                self._lease_duration
+                self._lease_duration,
             )
 
     def __init__(self):
@@ -158,7 +158,9 @@ class NATPMP(BaseImplementation):
 
     def _request_port_mapping(self, public_port, private_port, lease_duration):
 
-        with socket.socket(family=socket.AF_INET, type=socket.SOCK_DGRAM, proto=socket.IPPROTO_UDP) as sock:
+        with socket.socket(
+            family=socket.AF_INET, type=socket.SOCK_DGRAM, proto=socket.IPPROTO_UDP
+        ) as sock:
             log.add_debug("NAT-PMP: Binding socket to local IP address %s", self.local_ip_address)
 
             sock.bind((self.local_ip_address, 0))
@@ -176,7 +178,9 @@ class NATPMP(BaseImplementation):
                 except socket.timeout:
                     timeout *= 2
 
-        log.add_debug("NAT-PMP: Giving up, all %s portmap requests timed out", self.REQUEST_ATTEMPTS)
+        log.add_debug(
+            "NAT-PMP: Giving up, all %s portmap requests timed out", self.REQUEST_ATTEMPTS
+        )
 
         return None
 
@@ -184,9 +188,7 @@ class NATPMP(BaseImplementation):
 
         self._gateway_address = self._get_gateway_address()
         result = self._request_port_mapping(
-            public_port=self.port,
-            private_port=self.port,
-            lease_duration=lease_duration
+            public_port=self.port, private_port=self.port, lease_duration=lease_duration
         )
 
         if result != self.SUCCESS_RESULT:
@@ -194,11 +196,7 @@ class NATPMP(BaseImplementation):
 
     def remove_port_mapping(self):
 
-        result = self._request_port_mapping(
-            public_port=0,
-            private_port=self.port,
-            lease_duration=0
-        )
+        result = self._request_port_mapping(public_port=0, private_port=self.port, lease_duration=0)
         self._gateway_address = None
 
         if result != self.SUCCESS_RESULT:
@@ -218,8 +216,8 @@ class UPnP(BaseImplementation):
     )
     MULTICAST_HOST = "239.255.255.250"
     MULTICAST_PORT = 1900
-    MULTICAST_TTL = 2         # Should default to 2 according to UPnP specification
-    MX_RESPONSE_DELAY = 1     # At least 1 second is sufficient according to UPnP specification
+    MULTICAST_TTL = 2  # Should default to 2 according to UPnP specification
+    MX_RESPONSE_DELAY = 1  # At least 1 second is sufficient according to UPnP specification
     HTTP_REQUEST_TIMEOUT = 5
 
     class Service:
@@ -239,7 +237,9 @@ class UPnP(BaseImplementation):
             import email.parser
 
             self.message = message
-            self.headers = list(email.parser.Parser().parsestr("\r\n".join(message.splitlines()[1:])).items())
+            self.headers = list(
+                email.parser.Parser().parsestr("\r\n".join(message.splitlines()[1:])).items()
+            )
 
         def __bytes__(self):
             return self.message.encode("utf-8")
@@ -256,7 +256,7 @@ class UPnP(BaseImplementation):
                 "ST": search_target,
                 "MAN": '"ssdp:discover"',
                 "MX": str(UPnP.MX_RESPONSE_DELAY),
-                "USER-AGENT": UPnP.USER_AGENT
+                "USER-AGENT": UPnP.USER_AGENT,
             }
 
         def sendto(self, sock, addr):
@@ -276,7 +276,6 @@ class UPnP(BaseImplementation):
             return "\r\n".join(headers).encode("utf-8") + b"\r\n\r\n"
 
     class SSDP:
-
         @staticmethod
         def get_service_control_url(location_url):
 
@@ -296,22 +295,30 @@ class UPnP(BaseImplementation):
                     # Received HTTP error, check what the response body says
                     response_body = error.read()
 
-                log.add_debug("UPnP: Device description response from %s: %s", (location_url, response_body))
+                log.add_debug(
+                    "UPnP: Device description response from %s: %s", (location_url, response_body)
+                )
 
                 xml = ElementTree.fromstring(response_body.decode("utf-8", "replace"))
 
                 for service in xml.findall(".//{urn:schemas-upnp-org:device-1-0}service"):
-                    found_service_type = service.find(".//{urn:schemas-upnp-org:device-1-0}serviceType").text
+                    found_service_type = service.find(
+                        ".//{urn:schemas-upnp-org:device-1-0}serviceType"
+                    ).text
 
                     if found_service_type in {
                         "urn:schemas-upnp-org:service:WANIPConnection:2",
                         "urn:schemas-upnp-org:service:WANIPConnection:1",
-                        "urn:schemas-upnp-org:service:WANPPPConnection:1"
+                        "urn:schemas-upnp-org:service:WANPPPConnection:1",
                     }:
                         # We found a router with UPnP enabled
                         location_url_parts = urlsplit(location_url)
-                        location_url_base = f"{location_url_parts.scheme}://{location_url_parts.netloc}/"
-                        control_url = service.find(".//{urn:schemas-upnp-org:device-1-0}controlURL").text
+                        location_url_base = (
+                            f"{location_url_parts.scheme}://{location_url_parts.netloc}/"
+                        )
+                        control_url = service.find(
+                            ".//{urn:schemas-upnp-org:device-1-0}controlURL"
+                        ).text
 
                         # Relative URL
                         if control_url.startswith("/"):
@@ -321,7 +328,7 @@ class UPnP(BaseImplementation):
                         elif not control_url.startswith(location_url_base):
                             log.add_debug(
                                 "UPnP: Invalid control URL %s for service %s, ignoring",
-                                (control_url, found_service_type)
+                                (control_url, found_service_type),
                             )
                             control_url = None
                             continue
@@ -331,7 +338,9 @@ class UPnP(BaseImplementation):
 
             except Exception as error:
                 # Invalid response
-                log.add_debug("UPnP: Invalid device description response from %s: %s", (location_url, error))
+                log.add_debug(
+                    "UPnP: Invalid device description response from %s: %s", (location_url, error)
+                )
 
             return service_type, control_url
 
@@ -342,7 +351,10 @@ class UPnP(BaseImplementation):
             log.add_debug("UPnP: Device search response: %s", bytes(ssdp_response))
 
             if "LOCATION" not in response_headers:
-                log.add_debug("UPnP: M-SEARCH response did not contain a LOCATION header: %s", ssdp_response.headers)
+                log.add_debug(
+                    "UPnP: M-SEARCH response did not contain a LOCATION header: %s",
+                    ssdp_response.headers,
+                )
                 return
 
             location = response_headers["LOCATION"]
@@ -356,16 +368,23 @@ class UPnP(BaseImplementation):
             service_type, control_url = UPnP.SSDP.get_service_control_url(location)
 
             if service_type is None or control_url is None:
-                log.add_debug("UPnP: No router with UPnP enabled in device search response, ignoring")
+                log.add_debug(
+                    "UPnP: No router with UPnP enabled in device search response, ignoring"
+                )
                 return
 
-            log.add_debug("UPnP: Device details: service_type '%s'; control_url '%s'", (service_type, control_url))
+            log.add_debug(
+                "UPnP: Device details: service_type '%s'; control_url '%s'",
+                (service_type, control_url),
+            )
 
             if service_type in services:
                 log.add_debug("UPnP: Service was previously added, ignoring")
                 return
 
-            services[service_type] = UPnP.Service(service_type=service_type, control_url=control_url)
+            services[service_type] = UPnP.Service(
+                service_type=service_type, control_url=control_url
+            )
 
             log.add_debug("UPnP: Added service to list")
 
@@ -375,13 +394,21 @@ class UPnP(BaseImplementation):
             log.add_debug("UPnP: Discovering… delay=%s seconds", UPnP.MX_RESPONSE_DELAY)
 
             # Create a UDP socket and set its timeout
-            with socket.socket(family=socket.AF_INET, type=socket.SOCK_DGRAM, proto=socket.IPPROTO_UDP) as sock:
+            with socket.socket(
+                family=socket.AF_INET, type=socket.SOCK_DGRAM, proto=socket.IPPROTO_UDP
+            ) as sock:
                 log.add_debug("UPnP: Binding socket to local IP address %s", private_ip)
 
-                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(private_ip))
-                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, struct.pack("B", UPnP.MULTICAST_TTL))
+                sock.setsockopt(
+                    socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(private_ip)
+                )
+                sock.setsockopt(
+                    socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, struct.pack("B", UPnP.MULTICAST_TTL)
+                )
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-                sock.settimeout(UPnP.MX_RESPONSE_DELAY + 0.1)  # Larger timeout in case data arrives at the last moment
+                sock.settimeout(
+                    UPnP.MX_RESPONSE_DELAY + 0.1
+                )  # Larger timeout in case data arrives at the last moment
                 sock.bind((private_ip, 0))
 
                 # Protocol 2
@@ -407,7 +434,10 @@ class UPnP(BaseImplementation):
                     try:
                         message = sock.recv(65507)  # Maximum size of UDP message
                         UPnP.SSDP.add_service(
-                            services, locations, UPnP.SSDPResponse(message.decode("utf-8", "replace")))
+                            services,
+                            locations,
+                            UPnP.SSDPResponse(message.decode("utf-8", "replace")),
+                        )
 
                     except socket.timeout:
                         break
@@ -434,7 +464,9 @@ class UPnP(BaseImplementation):
 
         return service
 
-    def _request_port_mapping(self, public_port, private_ip, private_port, mapping_description, lease_duration):
+    def _request_port_mapping(
+        self, public_port, private_ip, private_port, mapping_description, lease_duration
+    ):
         """Function that adds a port mapping to the router.
 
         If a port mapping already exists, it is updated with a lease
@@ -449,34 +481,45 @@ class UPnP(BaseImplementation):
         service_type = self._service.service_type
         control_url = self._service.control_url
 
-        log.add_debug("UPnP: Adding port mapping (%s %s, %s) at url '%s'",
-                      (private_ip, private_port, service_type, control_url))
+        log.add_debug(
+            "UPnP: Adding port mapping (%s %s, %s) at url '%s'",
+            (private_ip, private_port, service_type, control_url),
+        )
 
         headers = {
             "Host": urlsplit(control_url).netloc,
             "Content-Type": "text/xml; charset=utf-8",
             "USER-AGENT": self.USER_AGENT,
-            "SOAPACTION": f'"{service_type}#AddPortMapping"'
+            "SOAPACTION": f'"{service_type}#AddPortMapping"',
         }
 
         body = (
-            ('<?xml version="1.0"?>\r\n'
-             + '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
-             + 's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
-             + "<s:Body>"
-             + '<u:AddPortMapping xmlns:u="%s">'
-             + "<NewRemoteHost></NewRemoteHost>"
-             + "<NewExternalPort>%s</NewExternalPort>"
-             + "<NewProtocol>TCP</NewProtocol>"
-             + "<NewInternalPort>%s</NewInternalPort>"
-             + "<NewInternalClient>%s</NewInternalClient>"
-             + "<NewEnabled>1</NewEnabled>"
-             + "<NewPortMappingDescription>%s</NewPortMappingDescription>"
-             + "<NewLeaseDuration>%s</NewLeaseDuration>"
-             + "</u:AddPortMapping>"
-             + "</s:Body>"
-             + "</s:Envelope>\r\n") %
-            (service_type, public_port, private_port, private_ip, mapping_description, lease_duration)
+            (
+                '<?xml version="1.0"?>\r\n'
+                + '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+                + 's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+                + "<s:Body>"
+                + '<u:AddPortMapping xmlns:u="%s">'
+                + "<NewRemoteHost></NewRemoteHost>"
+                + "<NewExternalPort>%s</NewExternalPort>"
+                + "<NewProtocol>TCP</NewProtocol>"
+                + "<NewInternalPort>%s</NewInternalPort>"
+                + "<NewInternalClient>%s</NewInternalClient>"
+                + "<NewEnabled>1</NewEnabled>"
+                + "<NewPortMappingDescription>%s</NewPortMappingDescription>"
+                + "<NewLeaseDuration>%s</NewLeaseDuration>"
+                + "</u:AddPortMapping>"
+                + "</s:Body>"
+                + "</s:Envelope>\r\n"
+            )
+            % (
+                service_type,
+                public_port,
+                private_port,
+                private_ip,
+                mapping_description,
+                lease_duration,
+            )
         ).encode("utf-8")
 
         log.add_debug("UPnP: Add port mapping request headers: %s", headers)
@@ -521,15 +564,17 @@ class UPnP(BaseImplementation):
             raise PortmapError(_("No UPnP devices found"))
 
         # Perform the port mapping
-        log.add_debug("UPnP: Trying to redirect external WAN port %s TCP => %s port %s TCP",
-                      (self.port, self.local_ip_address, self.port))
+        log.add_debug(
+            "UPnP: Trying to redirect external WAN port %s TCP => %s port %s TCP",
+            (self.port, self.local_ip_address, self.port),
+        )
 
         error_code, error_description = self._request_port_mapping(
             public_port=self.port,
             private_ip=self.local_ip_address,
             private_port=self.port,
             mapping_description="NicotinePlus",
-            lease_duration=lease_duration
+            lease_duration=lease_duration,
         )
 
         if error_code == "725" and lease_duration > 0:
@@ -556,22 +601,24 @@ class UPnP(BaseImplementation):
         headers = {
             "Host": urlsplit(control_url).netloc,
             "Content-Type": "text/xml; charset=utf-8",
-            "SOAPACTION": f'"{service_type}#DeletePortMapping"'
+            "SOAPACTION": f'"{service_type}#DeletePortMapping"',
         }
 
         body = (
-            ('<?xml version="1.0"?>\r\n'
-             + '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
-             + 's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
-             + "<s:Body>"
-             + '<u:DeletePortMapping xmlns:u="%s">'
-             + "<NewRemoteHost></NewRemoteHost>"
-             + "<NewExternalPort>%s</NewExternalPort>"
-             + "<NewProtocol>TCP</NewProtocol>"
-             + "</u:DeletePortMapping>"
-             + "</s:Body>"
-             + "</s:Envelope>\r\n") %
-            (service_type, self.port)
+            (
+                '<?xml version="1.0"?>\r\n'
+                + '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+                + 's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+                + "<s:Body>"
+                + '<u:DeletePortMapping xmlns:u="%s">'
+                + "<NewRemoteHost></NewRemoteHost>"
+                + "<NewExternalPort>%s</NewExternalPort>"
+                + "<NewProtocol>TCP</NewProtocol>"
+                + "</u:DeletePortMapping>"
+                + "</s:Body>"
+                + "</s:Envelope>\r\n"
+            )
+            % (service_type, self.port)
         ).encode("utf-8")
 
         log.add_debug("UPnP: Remove port mapping request headers: %s", headers)
@@ -592,11 +639,17 @@ class UPnP(BaseImplementation):
 class PortMapper:
     """Class that handles Port Mapping."""
 
-    __slots__ = ("_active_implementation", "_has_port", "_is_mapping_port", "_timer",
-                 "_natpmp", "_upnp")
+    __slots__ = (
+        "_active_implementation",
+        "_has_port",
+        "_is_mapping_port",
+        "_timer",
+        "_natpmp",
+        "_upnp",
+    )
 
-    RENEWAL_INTERVAL = 7200   # 2 hours
-    LEASE_DURATION = 43200    # 12 hours
+    RENEWAL_INTERVAL = 7200  # 2 hours
+    LEASE_DURATION = 43200  # 12 hours
 
     def __init__(self):
 
@@ -635,27 +688,36 @@ class PortMapper:
                 self._upnp.add_port_mapping(self.LEASE_DURATION)
 
             except Exception as upnp_error:
-                log.add(_("%(protocol)s: Failed to forward external port %(external_port)s: %(error)s"), {
-                    "protocol": self._active_implementation.NAME,
-                    "external_port": self._active_implementation.port,
-                    "error": upnp_error
-                })
+                log.add(
+                    _("%(protocol)s: Failed to forward external port %(external_port)s: %(error)s"),
+                    {
+                        "protocol": self._active_implementation.NAME,
+                        "external_port": self._active_implementation.port,
+                        "error": upnp_error,
+                    },
+                )
 
                 if str(upnp_error) != _("No UPnP devices found"):
                     from traceback import format_exc
+
                     log.add_debug(format_exc())
 
                 self._active_implementation = None
                 self._is_mapping_port = False
                 return
 
-        log.add(_("%(protocol)s: External port %(external_port)s successfully forwarded to local "
-                  "IP address %(ip_address)s port %(local_port)s"), {
-            "protocol": self._active_implementation.NAME,
-            "external_port": self._active_implementation.port,
-            "ip_address": self._active_implementation.local_ip_address,
-            "local_port": self._active_implementation.port
-        })
+        log.add(
+            _(
+                "%(protocol)s: External port %(external_port)s successfully forwarded to local "
+                "IP address %(ip_address)s port %(local_port)s"
+            ),
+            {
+                "protocol": self._active_implementation.NAME,
+                "external_port": self._active_implementation.port,
+                "ip_address": self._active_implementation.local_ip_address,
+                "local_port": self._active_implementation.port,
+            },
+        )
         self._is_mapping_port = False
 
     def _remove_port_mapping(self):
@@ -671,7 +733,9 @@ class PortMapper:
             self._active_implementation.remove_port_mapping()
 
         except Exception as error:
-            log.add_debug("%s: Failed to remove port mapping: %s", (self._active_implementation.NAME, error))
+            log.add_debug(
+                "%s: Failed to remove port mapping: %s", (self._active_implementation.NAME, error)
+            )
 
         self._active_implementation = None
         self._is_mapping_port = False
@@ -688,7 +752,7 @@ class PortMapper:
         self._natpmp.set_port(port, local_ip_address)
         self._upnp.set_port(port, local_ip_address)
 
-        self._has_port = (port is not None)
+        self._has_port = port is not None
 
     def add_port_mapping(self, blocking=False):
 

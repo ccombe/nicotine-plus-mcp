@@ -48,16 +48,45 @@ class TransferStatus:
 class Transfer:
     """This class holds information about a single transfer."""
 
-    __slots__ = ("sock", "username", "virtual_path",
-                 "folder_path", "token", "size", "file_handle", "start_time",
-                 "current_byte_offset", "last_byte_offset", "transferred_bytes_total",
-                 "speed", "avg_speed", "time_elapsed", "time_left", "modifier",
-                 "queue_position", "file_attributes", "iterator", "status",
-                 "legacy_attempt", "retry_attempt", "size_changed", "is_backslash_path",
-                 "is_lowercase_path", "request_timer_id")
+    __slots__ = (
+        "sock",
+        "username",
+        "virtual_path",
+        "folder_path",
+        "token",
+        "size",
+        "file_handle",
+        "start_time",
+        "current_byte_offset",
+        "last_byte_offset",
+        "transferred_bytes_total",
+        "speed",
+        "avg_speed",
+        "time_elapsed",
+        "time_left",
+        "modifier",
+        "queue_position",
+        "file_attributes",
+        "iterator",
+        "status",
+        "legacy_attempt",
+        "retry_attempt",
+        "size_changed",
+        "is_backslash_path",
+        "is_lowercase_path",
+        "request_timer_id",
+    )
 
-    def __init__(self, username, virtual_path=None, folder_path=None, size=0, file_attributes=None,
-                 status=None, current_byte_offset=None):
+    def __init__(
+        self,
+        username,
+        virtual_path=None,
+        folder_path=None,
+        size=0,
+        file_attributes=None,
+        status=None,
+        current_byte_offset=None,
+    ):
         self.username = username
         self.virtual_path = virtual_path
         self.folder_path = folder_path
@@ -91,10 +120,20 @@ class Transfer:
 
 
 class Transfers:
-    __slots__ = ("transfers", "queued_transfers", "queued_users", "active_users",
-                 "failed_users", "transfers_file_path", "total_bandwidth", "_name",
-                 "_allow_saving_transfers", "_online_users", "_user_queue_limits",
-                 "_user_queue_sizes")
+    __slots__ = (
+        "transfers",
+        "queued_transfers",
+        "queued_users",
+        "active_users",
+        "failed_users",
+        "transfers_file_path",
+        "total_bandwidth",
+        "_name",
+        "_allow_saving_transfers",
+        "_online_users",
+        "_user_queue_limits",
+        "_user_queue_sizes",
+    )
 
     def __init__(self, name):
 
@@ -116,7 +155,7 @@ class Transfers:
             ("quit", self._quit),
             ("server-login", self._server_login),
             ("server-disconnect", self._server_disconnect),
-            ("start", self._start)
+            ("start", self._start),
         ):
             events.connect(event_name, callback)
 
@@ -190,6 +229,7 @@ class Transfers:
 
         with open(transfers_file, "rb") as handle:
             from pynicotine.shares import RestrictedUnpickler
+
             return RestrictedUnpickler(handle, encoding="utf-8").load()
 
     def _load_transfers(self):
@@ -223,13 +263,13 @@ class Transfers:
                 loaded_file_attributes.get(str(FileAttribute.LENGTH)),
                 loaded_file_attributes.get(str(FileAttribute.VBR)),
                 loaded_file_attributes.get(str(FileAttribute.SAMPLE_RATE)),
-                loaded_file_attributes.get(str(FileAttribute.BIT_DEPTH))
+                loaded_file_attributes.get(str(FileAttribute.BIT_DEPTH)),
             )
 
         # Legacy bitrate/duration strings (Nicotine+ <3.3.0)
         file_attributes = FileAttributes()
         bitrate = str(loaded_file_attributes)
-        is_vbr = (" (vbr)" in bitrate)
+        is_vbr = " (vbr)" in bitrate
 
         try:
             file_attributes.bitrate = int(bitrate.replace(" (vbr)", ""))
@@ -342,8 +382,13 @@ class Transfers:
 
             yield (
                 Transfer(
-                    username, virtual_path, folder_path, size, file_attributes, status,
-                    current_byte_offset
+                    username,
+                    virtual_path,
+                    folder_path,
+                    size,
+                    file_attributes,
+                    status,
+                    current_byte_offset,
                 )
             )
 
@@ -414,8 +459,7 @@ class Transfers:
             self._close_file(transfer)
 
         elif denied_message and virtual_path in self.queued_users.get(username, {}):
-            core.send_message_to_peer(
-                username, UploadDenied(virtual_path, denied_message))
+            core.send_message_to_peer(username, UploadDenied(virtual_path, denied_message))
 
         self._deactivate_transfer(transfer)
         self._dequeue_transfer(transfer)
@@ -424,7 +468,11 @@ class Transfers:
         if status:
             transfer.status = status
 
-            if status not in {TransferStatus.FINISHED, TransferStatus.FILTERED, TransferStatus.PAUSED}:
+            if status not in {
+                TransferStatus.FINISHED,
+                TransferStatus.FILTERED,
+                TransferStatus.PAUSED,
+            }:
                 self._fail_transfer(transfer)
 
         # Only attempt to unwatch user after the transfer status is fully set
@@ -438,7 +486,7 @@ class Transfers:
         size = transfer.size
 
         transfer.status = TransferStatus.TRANSFERRING
-        transfer.time_elapsed = time_elapsed = (time.monotonic() - transfer.start_time)
+        transfer.time_elapsed = time_elapsed = time.monotonic() - transfer.start_time
         transfer.time_left = 0
 
         if current_byte_offset is None:
@@ -542,7 +590,8 @@ class Transfers:
         # to the timeout value.
 
         transfer.request_timer_id = events.schedule(
-            delay=45, callback=self._transfer_timeout, callback_args=(transfer,))
+            delay=45, callback=self._transfer_timeout, callback_args=(transfer,)
+        )
 
         self.active_users[transfer.username][token] = transfer
 
@@ -596,15 +645,22 @@ class Transfers:
         """Get a list of transfers to dump to file."""
         for transfer in self.transfers.values():
             yield [
-                transfer.username, transfer.virtual_path, transfer.folder_path, transfer.status, transfer.size,
-                transfer.current_byte_offset, transfer.file_attributes
+                transfer.username,
+                transfer.virtual_path,
+                transfer.folder_path,
+                transfer.status,
+                transfer.size,
+                transfer.current_byte_offset,
+                transfer.file_attributes,
             ]
 
     def _save_transfers_callback(self, file_handle):
 
         # Dump every transfer to the file individually to avoid large memory usage
         json_encoder = json.JSONEncoder(
-            check_circular=False, ensure_ascii=False, default=lambda attributes: attributes.as_dict()
+            check_circular=False,
+            ensure_ascii=False,
+            default=lambda attributes: attributes.as_dict(),
         )
         is_first_item = True
 
@@ -638,17 +694,16 @@ class Statistics:
 
         self.session_stats = {}
 
-        for event_name, callback in (
-            ("quit", self._quit),
-            ("start", self._start)
-        ):
+        for event_name, callback in (("quit", self._quit), ("start", self._start)):
             events.connect(event_name, callback)
 
     def _start(self):
 
         # Only populate total since date on first run
-        if (not config.sections["statistics"]["since_timestamp"]
-                and config.sections["statistics"] == config.defaults["statistics"]):
+        if (
+            not config.sections["statistics"]["since_timestamp"]
+            and config.sections["statistics"] == config.defaults["statistics"]
+        ):
             config.sections["statistics"]["since_timestamp"] = int(time.time())
 
         for stat_id in config.defaults["statistics"]:

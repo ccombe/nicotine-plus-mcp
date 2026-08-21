@@ -24,7 +24,6 @@ EVENT_NAMES = {
     "setup",
     "start",
     "thread-callback",
-
     # Users
     "admin-message",
     "change-password",
@@ -42,7 +41,6 @@ EVENT_NAMES = {
     "user-stats",
     "user-status",
     "watch-user",
-
     # Notification messages
     "show-notification",
     "show-chatroom-notification",
@@ -50,7 +48,6 @@ EVENT_NAMES = {
     "show-private-chat-notification",
     "show-search-notification",
     "show-upload-notification",
-
     # Buddy list
     "add-buddy",
     "buddy-note",
@@ -59,7 +56,6 @@ EVENT_NAMES = {
     "buddy-prioritized",
     "buddy-trusted",
     "remove-buddy",
-
     # Chatrooms
     "add-room-member",
     "add-room-operator",
@@ -88,7 +84,6 @@ EVENT_NAMES = {
     "show-room",
     "user-joined-room",
     "user-left-room",
-
     # Interests
     "add-dislike",
     "add-interest",
@@ -99,7 +94,6 @@ EVENT_NAMES = {
     "remove-dislike",
     "remove-interest",
     "similar-users",
-
     # Network filter
     "ban-user",
     "ban-user-ip",
@@ -109,7 +103,6 @@ EVENT_NAMES = {
     "unban-user-ip",
     "unignore-user",
     "unignore-user-ip",
-
     # Private chat
     "clear-private-messages",
     "echo-private-message",
@@ -117,7 +110,6 @@ EVENT_NAMES = {
     "private-chat-completions",
     "private-chat-remove-user",
     "private-chat-show-user",
-
     # Search
     "add-search",
     "add-wish",
@@ -132,10 +124,8 @@ EVENT_NAMES = {
     "set-wishlist-interval",
     "show-search",
     "update-wish-filters",
-
     # Statistics
     "update-stat",
-
     # Shares
     "folder-contents-request",
     "shared-file-list-failed",
@@ -147,7 +137,6 @@ EVENT_NAMES = {
     "shares-unavailable",
     "user-browse-remove-user",
     "user-browse-show-user",
-
     # Transfers
     "abort-download",
     "abort-downloads",
@@ -183,7 +172,6 @@ EVENT_NAMES = {
     "upload-file-error",
     "uploads-shutdown-request",
     "uploads-shutdown-cancel",
-
     # User info
     "user-info-failed",
     "user-info-progress",
@@ -196,11 +184,11 @@ EVENT_NAMES = {
 
 
 class SchedulerEvent:
-
     __slots__ = ("event_id", "next_time", "delay", "repeat", "callback", "callback_args")
 
-    def __init__(self, event_id, next_time=None, delay=None, repeat=None,
-                 callback=None, callback_args=None):
+    def __init__(
+        self, event_id, next_time=None, delay=None, repeat=None, callback=None, callback_args=None
+    ):
 
         self.event_id = event_id
         self.next_time = next_time
@@ -211,7 +199,6 @@ class SchedulerEvent:
 
 
 class ThreadEvent:
-
     __slots__ = ("event_name", "args", "kwargs")
 
     def __init__(self, event_name, args, kwargs):
@@ -222,8 +209,15 @@ class ThreadEvent:
 
 
 class Events:
-    __slots__ = ("_callbacks", "_thread_events", "_pending_scheduler_events", "_scheduler_events",
-                 "_scheduler_event_id", "_scheduler_thread", "_is_active")
+    __slots__ = (
+        "_callbacks",
+        "_thread_events",
+        "_pending_scheduler_events",
+        "_scheduler_events",
+        "_scheduler_event_id",
+        "_scheduler_thread",
+        "_is_active",
+    )
 
     SCHEDULER_MAX_IDLE = 0.2
 
@@ -247,7 +241,7 @@ class Events:
         for event_name, callback in (
             ("quit", self._quit),
             ("start", self._start),
-            ("thread-callback", self._thread_callback)
+            ("thread-callback", self._thread_callback),
         ):
             self.connect(event_name, callback)
 
@@ -274,9 +268,12 @@ class Events:
 
             except Exception as error:
                 from pynicotine import core
+
                 module_name = function.__module__.split(".", 1)[0]
 
-                if core.pluginhandler is None or not core.pluginhandler.is_plugin_loaded(module_name):
+                if core.pluginhandler is None or not core.pluginhandler.is_plugin_loaded(
+                    module_name
+                ):
                     core.quit()
                     raise error
 
@@ -295,18 +292,20 @@ class Events:
             return None
 
         self._scheduler_event_id += 1
-        next_time = (time.monotonic() + delay)
+        next_time = time.monotonic() + delay
 
         if callback_args is None:
             callback_args = ()
 
         self._pending_scheduler_events.put_nowait(
-            SchedulerEvent(self._scheduler_event_id, next_time, delay, repeat, callback, callback_args)
+            SchedulerEvent(
+                self._scheduler_event_id, next_time, delay, repeat, callback, callback_args
+            )
         )
         return self._scheduler_event_id
 
     def schedule_at(self, timestamp, callback, callback_args=None):
-        delay = (timestamp - time.time())
+        delay = timestamp - time.time()
         return self.schedule(delay, callback, callback_args, repeat=False)
 
     def cancel_scheduled(self, event_id):
@@ -364,7 +363,7 @@ class Events:
             event = min(self._scheduler_events.values(), key=lambda event: event.next_time)
             event_time = event.next_time
             current_time = time.monotonic()
-            sleep_time = (event_time - current_time)
+            sleep_time = event_time - current_time
 
             if sleep_time > 0:
                 time.sleep(min(sleep_time, self.SCHEDULER_MAX_IDLE))
@@ -373,7 +372,7 @@ class Events:
             self.invoke_main_thread(event.callback, *event.callback_args)
 
             if event.repeat:
-                event.next_time = (event_time + event.delay)
+                event.next_time = event_time + event.delay
                 continue
 
             self._scheduler_events.pop(event.event_id, None)

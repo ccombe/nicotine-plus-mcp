@@ -12,9 +12,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from nicotine_mcp.search_helper import (
+    filter_and_rank_results,
+    select_best_candidate,
+)
 from nicotine_mcp.types import (
+    AutoDownloadSelection,
     ConnectionStatus,
     DownloadStatusItem,
+    SearchFilter,
     SearchResultItem,
     TransferStatusEnum,
 )
@@ -334,6 +340,75 @@ class NicotineEngine:
                 self._search_listeners.pop(token, None)
 
         return results
+
+    async def search_and_rank(
+        self,
+        query: str,
+        filter_opts: SearchFilter | None = None,
+        timeout_seconds: float = 6.0,
+        max_results: int = 25,
+    ) -> list[SearchResultItem]:
+        """Performs a network search, applies quality/queue filters, and returns ranked candidates."""
+        raw_results = await self.search(query=query, timeout_seconds=timeout_seconds)
+        ranked = filter_and_rank_results(raw_results, filter_opts)
+        return ranked[:max_results]
+
+    async def auto_find_and_download(
+        self,
+        queries: list[str],
+        min_bitrate_kbps: int | None = 320,
+        preferred_format: str = "mp3",
+        auto_queue: bool = True,
+        timeout_per_search: float = 6.0,
+    ) -> list[AutoDownloadSelection]:
+        """Processes track queries, selects the optimal candidate for each, and enqueues downloads."""
+        selections: list[AutoDownloadSelection] = []
+
+        for q in queries:
+            query_str = q.strip()
+            if not query_str:
+                continue
+
+            try:
+                raw_results = await self.search(query=query_str, timeout_seconds=timeout_per_search)
+                best_match, reason = select_best_candidate(
+                    raw_results,
+                    min_bitrate=min_bitrate_kbps,
+                    preferred_format=preferred_format,
+                )
+
+                enqueued = False
+                if best_match and auto_queue:
+                    self.enqueue_download(
+                        user=best_match.user,
+                        virtual_path=best_match.virtual_path,
+                        size_bytes=best_match.size_bytes,
+                        bitrate=best_match.bitrate_kbps,
+                    )
+                    enqueued = True
+
+                selections.append(
+                    AutoDownloadSelection(
+                        query=query_str,
+                        matched=best_match is not None,
+                        selected_file=best_match,
+                        selection_reason=reason,
+                        download_enqueued=enqueued,
+                    )
+                )
+            except Exception as exc:
+                selections.append(
+                    AutoDownloadSelection(
+                        query=query_str,
+                        matched=False,
+                        selected_file=None,
+                        selection_reason=f"Search failed: {exc}",
+                        download_enqueued=False,
+                        error=str(exc),
+                    )
+                )
+
+        return selections
 
     def enqueue_download(
         self,

@@ -7,14 +7,7 @@ from typing import Any
 from mcp.server import MCPServer
 
 from nicotine_mcp.engine import NicotineEngine
-from nicotine_mcp.search_helper import (
-    filter_and_rank_results,
-    select_best_candidate,
-)
-from nicotine_mcp.types import (
-    AutoDownloadSelection,
-    SearchFilter,
-)
+from nicotine_mcp.types import SearchFilter
 
 server = MCPServer("nicotine-plus-mcp")
 
@@ -36,17 +29,19 @@ async def search_tracks(
 ) -> list[dict[str, Any]]:
     """Searches for music files matching a query with optional quality and queue filters."""
     engine = NicotineEngine.get_instance()
-    raw_results = await engine.search(query=query, timeout_seconds=timeout_seconds)
-
     filter_opts = SearchFilter(
         min_bitrate=min_bitrate_kbps,
         preferred_format=preferred_format,
         max_queue=max_queue,
         require_free_slot=require_free_slot,
     )
-    ranked = filter_and_rank_results(raw_results, filter_opts)
-    truncated = ranked[:max_results]
-    return [item.model_dump() for item in truncated]
+    ranked = await engine.search_and_rank(
+        query=query,
+        filter_opts=filter_opts,
+        timeout_seconds=timeout_seconds,
+        max_results=max_results,
+    )
+    return [item.model_dump() for item in ranked]
 
 
 @server.tool(
@@ -65,52 +60,13 @@ async def auto_find_and_download(
 ) -> list[dict[str, Any]]:
     """Processes a bulk list of track queries, selecting and downloading the best candidates."""
     engine = NicotineEngine.get_instance()
-    selections: list[AutoDownloadSelection] = []
-
-    for q in queries:
-        query_str = q.strip()
-        if not query_str:
-            continue
-
-        try:
-            raw_results = await engine.search(query=query_str, timeout_seconds=timeout_per_search)
-            best_match, reason = select_best_candidate(
-                raw_results,
-                min_bitrate=min_bitrate_kbps,
-                preferred_format=preferred_format,
-            )
-
-            enqueued = False
-            if best_match and auto_queue:
-                engine.enqueue_download(
-                    user=best_match.user,
-                    virtual_path=best_match.virtual_path,
-                    size_bytes=best_match.size_bytes,
-                    bitrate=best_match.bitrate_kbps,
-                )
-                enqueued = True
-
-            selections.append(
-                AutoDownloadSelection(
-                    query=query_str,
-                    matched=best_match is not None,
-                    selected_file=best_match,
-                    selection_reason=reason,
-                    download_enqueued=enqueued,
-                )
-            )
-        except Exception as exc:
-            selections.append(
-                AutoDownloadSelection(
-                    query=query_str,
-                    matched=False,
-                    selected_file=None,
-                    selection_reason=f"Search failed: {exc}",
-                    download_enqueued=False,
-                    error=str(exc),
-                )
-            )
-
+    selections = await engine.auto_find_and_download(
+        queries=queries,
+        min_bitrate_kbps=min_bitrate_kbps,
+        preferred_format=preferred_format,
+        auto_queue=auto_queue,
+        timeout_per_search=timeout_per_search,
+    )
     return [item.model_dump() for item in selections]
 
 

@@ -8,6 +8,7 @@ from mcp.types import CallToolResult, TextContent
 
 from nicotine_mcp.server import server
 from nicotine_mcp.types import (
+    AutoDownloadSelection,
     ConnectionStatus,
     DownloadStatusItem,
     SearchResultItem,
@@ -72,7 +73,7 @@ async def test_search_tracks_tool() -> None:
     )
 
     with patch("nicotine_mcp.server.NicotineEngine.get_instance") as mock_get_instance:
-        mock_get_instance.return_value.search = AsyncMock(return_value=[mock_item])
+        mock_get_instance.return_value.search_and_rank = AsyncMock(return_value=[mock_item])
         result = await server.call_tool(
             "search_tracks", {"query": "Track", "min_bitrate_kbps": 320}
         )
@@ -169,22 +170,27 @@ async def test_set_credentials_tool() -> None:
 
 @pytest.mark.asyncio
 async def test_auto_find_and_download_tool() -> None:
-    mock_item = SearchResultItem(
-        user="uploader1",
-        virtual_path="Music/Aphex Twin/Xtal.mp3",
-        filename="Xtal.mp3",
-        folder="Music/Aphex Twin",
-        size_bytes=9000000,
-        extension="mp3",
-        bitrate_kbps=320,
-        has_free_slot=True,
-        queue_position=0,
-        upload_speed_bps=800000,
+    mock_selection = AutoDownloadSelection(
+        query="Aphex Twin - Xtal",
+        matched=True,
+        selected_file=SearchResultItem(
+            user="uploader1",
+            virtual_path="Music/Aphex Twin/Xtal.mp3",
+            filename="Xtal.mp3",
+            folder="Music/Aphex Twin",
+            size_bytes=9000000,
+            extension="mp3",
+            bitrate_kbps=320,
+            has_free_slot=True,
+            queue_position=0,
+            upload_speed_bps=800000,
+        ),
+        selection_reason="Selected best match",
+        download_enqueued=True,
     )
     with patch("nicotine_mcp.server.NicotineEngine.get_instance") as mock_get_instance:
-        mock_get_instance.return_value.search = AsyncMock(return_value=[mock_item])
-        mock_get_instance.return_value.enqueue_download = MagicMock(
-            return_value="uploader1:Music/Aphex Twin/Xtal.mp3"
+        mock_get_instance.return_value.auto_find_and_download = AsyncMock(
+            return_value=[mock_selection]
         )
 
         result = await server.call_tool(

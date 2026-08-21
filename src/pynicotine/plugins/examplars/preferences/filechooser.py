@@ -21,15 +21,18 @@ class Plugin(BasePlugin):
                 "description": "Select a file",
                 "group": "File Locations",
                 "type": "file",
-                "chooser": "file"},
+                "chooser": "file",
+            },
             "folder": {
                 "description": "Select a folder",
                 "group": "File Locations",
                 "type": "file",
-                "chooser": "folder"},
+                "chooser": "folder",
+            },
             "image": {
                 "description": "Select an image",
                 "group": "File Locations",
                 "type": "file",
-                "chooser": "image"},
+                "chooser": "image",
+            },
         }

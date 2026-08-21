@@ -86,7 +86,7 @@ class ChatRooms:
             ("server-login", self._server_login),
             ("start", self._start),
             ("user-joined-room", self._user_joined_room),
-            ("user-left-room", self._user_left_room)
+            ("user-left-room", self._user_left_room),
         ):
             events.connect(event_name, callback)
 
@@ -94,7 +94,12 @@ class ChatRooms:
 
         for room in config.sections["server"]["autojoin"]:
             if isinstance(room, str):
-                self.show_room(room, is_private=(room in self.private_rooms), switch_page=False, remembered=True)
+                self.show_room(
+                    room,
+                    is_private=(room in self.private_rooms),
+                    switch_page=False,
+                    remembered=True,
+                )
 
     def _quit(self):
         self.remove_all_rooms(is_permanent=False)
@@ -188,7 +193,7 @@ class ChatRooms:
         room = " ".join(room.split())
 
         # Limit to 24 characters
-        room = room[:cls.ROOM_NAME_MAX_LENGTH]
+        room = room[: cls.ROOM_NAME_MAX_LENGTH]
         return room
 
     def clear_room_messages(self, room):
@@ -364,10 +369,10 @@ class ChatRooms:
         core.pluginhandler.private_room_member_added_notification(room, username)
 
         if username != core.users.login_username:
-            log.add(_("User %(user)s has been added to private room %(room)s"), {
-                "user": username,
-                "room": room
-            })
+            log.add(
+                _("User %(user)s has been added to private room %(room)s"),
+                {"user": username, "room": room},
+            )
 
     def _remove_room_member(self, msg):
         """Server code 135."""
@@ -383,10 +388,10 @@ class ChatRooms:
         core.pluginhandler.private_room_member_removed_notification(room, username)
 
         if username != core.users.login_username:
-            log.add(_("User %(user)s has been removed from private room %(room)s"), {
-                "user": username,
-                "room": room
-            })
+            log.add(
+                _("User %(user)s has been removed from private room %(room)s"),
+                {"user": username, "room": room},
+            )
 
     def _room_membership_granted(self, msg):
         """Server code 139."""
@@ -436,10 +441,10 @@ class ChatRooms:
         core.pluginhandler.private_room_operator_added_notification(room, username)
 
         if username != core.users.login_username:
-            log.add(_("User %(user)s is now an operator of room %(room)s"), {
-                "user": username,
-                "room": room
-            })
+            log.add(
+                _("User %(user)s is now an operator of room %(room)s"),
+                {"user": username, "room": room},
+            )
 
     def _remove_room_operator(self, msg):
         """Server code 144."""
@@ -455,10 +460,10 @@ class ChatRooms:
         core.pluginhandler.private_room_operator_removed_notification(room, username)
 
         if username != core.users.login_username:
-            log.add(_("User %(user)s is no longer an operator of room %(room)s"), {
-                "user": username,
-                "room": room
-            })
+            log.add(
+                _("User %(user)s is no longer an operator of room %(room)s"),
+                {"user": username, "room": room},
+            )
 
     def _room_operatorship_granted(self, msg):
         """Server code 145."""
@@ -526,7 +531,10 @@ class ChatRooms:
 
         message_lower = message.lower()
 
-        if core.users.login_username and find_whole_word(core.users.login_username.lower(), message_lower) > -1:
+        if (
+            core.users.login_username
+            and find_whole_word(core.users.login_username.lower(), message_lower) > -1
+        ):
             return "self", core.users.login_username
 
         if not config.sections["words"]["watch_keywords"]:
@@ -559,11 +567,10 @@ class ChatRooms:
                 msg.room = None
                 return
 
-            log.add_chat(_("Chat message from user '%(user)s' in room '%(room)s': %(message)s"), {
-                "user": username,
-                "room": room,
-                "message": msg.message
-            })
+            log.add_chat(
+                _("Chat message from user '%(user)s' in room '%(room)s': %(message)s"),
+                {"user": username, "room": room, "message": msg.message},
+            )
 
             if username != "server":
                 if core.network_filter.is_user_ignored(username):
@@ -585,14 +592,16 @@ class ChatRooms:
 
         message = msg.message
         msg.message_type = self.get_message_type(username, message)
-        is_action_message = (msg.message_type == "action")
+        is_action_message = msg.message_type == "action"
         msg.mention_type, msg.mention_keyword = self.get_mention_type(username, message)
 
         if is_action_message:
             msg.message = message = message.replace("/me ", "", 1)
 
         if config.sections["words"]["censorwords"] and username != core.users.login_username:
-            msg.message = message = censor_text(message, censored_patterns=config.sections["words"]["censored"])
+            msg.message = message = censor_text(
+                message, censored_patterns=config.sections["words"]["censored"]
+            )
 
         if config.sections["logging"]["chatrooms"] or room in config.sections["logging"]["rooms"]:
             if is_action_message:
@@ -604,8 +613,7 @@ class ChatRooms:
                 formatted_message = f"{msg.room} | {formatted_message}"
 
             log.write_log_file(
-                folder_path=log.room_folder_path,
-                basename=room, text=formatted_message
+                folder_path=log.room_folder_path, basename=room, text=formatted_message
             )
 
         if is_global:
@@ -652,8 +660,9 @@ class ChatRooms:
         room_obj.tickers.clear()
 
         for username, message in msg.msgs:
-            if core.network_filter.is_user_ignored(username) or \
-                    core.network_filter.is_user_ip_ignored(username):
+            if core.network_filter.is_user_ignored(
+                username
+            ) or core.network_filter.is_user_ip_ignored(username):
                 # User ignored, ignore ticker message
                 continue
 
@@ -670,7 +679,9 @@ class ChatRooms:
 
         username = msg.user
 
-        if core.network_filter.is_user_ignored(username) or core.network_filter.is_user_ip_ignored(username):
+        if core.network_filter.is_user_ignored(username) or core.network_filter.is_user_ip_ignored(
+            username
+        ):
             # User ignored, ignore Ticker messages
             return
 

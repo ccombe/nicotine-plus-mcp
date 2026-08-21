@@ -34,8 +34,15 @@ class Config:
     parameters.
     """
 
-    __slots__ = ("config_file_path", "data_folder_path", "config_loaded", "sections",
-                 "defaults", "removed_options", "_parser")
+    __slots__ = (
+        "config_file_path",
+        "data_folder_path",
+        "config_loaded",
+        "sections",
+        "defaults",
+        "removed_options",
+        "_parser",
+    )
 
     def __init__(self):
 
@@ -68,7 +75,9 @@ class Config:
         home = os.path.expanduser("~")
 
         if sys.platform == "win32":
-            appdata_folder_path = os.environ.get("APPDATA", os.path.join(home, "AppData", "Roaming"))
+            appdata_folder_path = os.environ.get(
+                "APPDATA", os.path.join(home, "AppData", "Roaming")
+            )
             data_folder_path = os.path.join(os.path.normpath(appdata_folder_path), "nicotine")
             config_folder_path = os.path.join(data_folder_path, "config")
             return config_folder_path, data_folder_path
@@ -114,8 +123,9 @@ class Config:
         except OSError as error:
             from pynicotine.logfacility import log
 
-            log.add(_("Cannot create folder %(path)s: %(error)s"),
-                    {"path": folder_path, "error": error})
+            log.add(
+                _("Cannot create folder %(path)s: %(error)s"), {"path": folder_path, "error": error}
+            )
             return False
 
         return True
@@ -133,8 +143,10 @@ class Config:
         except OSError as error:
             from pynicotine.logfacility import log
 
-            log.add(_("Cannot create folder %(path)s: %(error)s"),
-                    {"path": self.data_folder_path, "error": error})
+            log.add(
+                _("Cannot create folder %(path)s: %(error)s"),
+                {"path": self.data_folder_path, "error": error},
+            )
 
     def load_config(self, isolated_mode=False):
 
@@ -150,8 +162,7 @@ class Config:
         transfer_double_click_action = 6 if isolated_mode else 2
 
         self._parser = ConfigParser(
-            strict=False, interpolation=None, delimiters=("=",),
-            comment_prefixes=None
+            strict=False, interpolation=None, delimiters=("=",), comment_prefixes=None
         )
         self.defaults = {
             "server": {
@@ -172,7 +183,7 @@ class Config:
                 "autojoin": [],
                 "autoaway": 15,
                 "away": False,
-                "private_chatrooms": False
+                "private_chatrooms": False,
             },
             "transfers": {
                 "incompletedir": os.path.join(data_home_env, "incomplete"),
@@ -189,7 +200,7 @@ class Config:
                     "#recycle\\",
                     "#snapshot\\",
                     "desktop.ini",
-                    "Thumbs.db"
+                    "Thumbs.db",
                 ],
                 "uploadbandwidth": 50,
                 "use_upload_speed_limit": "unlimited",
@@ -231,21 +242,15 @@ class Config:
                     ["*.exe", 1],
                     ["*.msi", 1],
                     ["desktop.ini", 1],
-                    ["Thumbs.db", 1]
+                    ["Thumbs.db", 1],
                 ],
                 "download_doubleclick": transfer_double_click_action,
                 "upload_doubleclick": transfer_double_click_action,
                 "expand_downloads": "all",
-                "expand_uploads": "all"
+                "expand_uploads": "all",
             },
-            "userbrowse": {
-                "expand_folders": True
-            },
-            "userinfo": {
-                "descr": "''",
-                "pic": "",
-                "picture_visible": True
-            },
+            "userbrowse": {"expand_folders": True},
+            "userinfo": {"descr": "''", "pic": "", "picture_visible": True},
             "words": {
                 "censored": [],
                 "autoreplaced": {
@@ -255,7 +260,7 @@ class Config:
                     "youre": "you're",
                     "jsut": "just",
                     "thier": "their",
-                    "tihs": "this"
+                    "tihs": "this",
                 },
                 "keywords": [],
                 "censorwords": False,
@@ -267,7 +272,7 @@ class Config:
                 "roomnames": False,
                 "buddies": True,
                 "roomusers": True,
-                "commands": True
+                "commands": True,
             },
             "logging": {
                 "debug": False,
@@ -287,22 +292,17 @@ class Config:
                 "readroomlines": 200,
                 "readprivatelines": 200,
                 "private_chats": [],
-                "rooms": []
+                "rooms": [],
             },
-            "chatrooms": {
-                "user_list_visible": True
-            },
-            "privatechat": {
-                "store": True,
-                "users": []
-            },
+            "chatrooms": {"user_list_visible": True},
+            "privatechat": {"store": True, "users": []},
             "columns": {
                 "file_search": {},
                 "download": {},
                 "upload": {},
                 "user_browse": {},
                 "buddy_list": {},
-                "chat_room": {}
+                "chat_room": {},
             },
             "searches": {
                 "expand_results": "all",
@@ -323,7 +323,7 @@ class Config:
                 "search_results": True,
                 "max_displayed_results": 2500,
                 "min_search_chars": 3,
-                "private_search_results": False
+                "private_search_results": False,
             },
             "ui": {
                 "language": "",
@@ -373,7 +373,7 @@ class Config:
                     "userinfo": True,
                     "private": True,
                     "chatrooms": True,
-                    "interests": True
+                    "interests": True,
                 },
                 "modes_order": [
                     "search",
@@ -384,36 +384,31 @@ class Config:
                     "private",
                     "userlist",
                     "chatrooms",
-                    "interests"
+                    "interests",
                 ],
                 "buddylistinchatrooms": "tab",
                 "trayicon": True,
                 "startup_hidden": False,
                 "filemanager": "",
-                "speechenabled": False,                                              # TODO: remove in 3.4.0
-                "speechprivate": "User %(user)s told you: %(message)s",              # TODO: remove in 3.4.0
+                "speechenabled": False,  # TODO: remove in 3.4.0
+                "speechprivate": "User %(user)s told you: %(message)s",  # TODO: remove in 3.4.0
                 "speechrooms": "In room %(room)s, user %(user)s said: %(message)s",  # TODO: remove in 3.4.0
-                "speechcommand": "flite -t $",                                       # TODO: remove in 3.4.0
+                "speechcommand": "flite -t $",  # TODO: remove in 3.4.0
                 "width": 800,
                 "height": 600,
                 "xposition": -1,
                 "yposition": -1,
                 "maximized": True,
                 "reverse_file_paths": True,
-                "file_size_unit": ""
+                "file_size_unit": "",
             },
-            "urls": {
-                "protocols": {}
-            },
-            "interests": {
-                "likes": [],
-                "dislikes": []
-            },
+            "urls": {"protocols": {}},
+            "interests": {"likes": [], "dislikes": []},
             "players": {
                 "npothercommand": "",
                 "npplayer": "mpris",
                 "npformatlist": [],
-                "npformat": ""
+                "npformat": "",
             },
             "notifications": {
                 "notification_window_title": True,
@@ -426,15 +421,10 @@ class Config:
                 "notification_popup_private_mention": True,
                 "notification_popup_chatroom": False,
                 "notification_popup_chatroom_mention": True,
-                "notification_popup_wish": True
+                "notification_popup_wish": True,
             },
-            "plugins": {
-                "enable": True,
-                "enabled": []
-            },
-            "ctcp": {
-                "enable": True
-            },
+            "plugins": {"enable": True, "enabled": []},
+            "ctcp": {"enable": True},
             "statistics": {
                 "since_timestamp": 0,
                 "started_downloads": 0,
@@ -442,8 +432,8 @@ class Config:
                 "downloaded_size": 0,
                 "started_uploads": 0,
                 "completed_uploads": 0,
-                "uploaded_size": 0
-            }
+                "uploaded_size": 0,
+            },
         }
 
         self.removed_options = {
@@ -466,7 +456,7 @@ class Config:
                 "buddysharestrustedonly",
                 "downloadsexpanded",
                 "uploadsexpanded",
-                "downloadregexp"
+                "downloadregexp",
             ),
             "server": (
                 "lastportstatuscheck",
@@ -478,7 +468,7 @@ class Config:
                 "firewalled",
                 "command_aliases",
                 "upnp_interval",
-                "ctcpmsgs"
+                "ctcpmsgs",
             ),
             "ui": (
                 "enabletrans",
@@ -511,7 +501,7 @@ class Config:
                 "urgencyhint",
                 "tab_status_icons",
                 "file_path_tooltips",
-                "searchq"
+                "searchq",
             ),
             "columns": (
                 "downloads",
@@ -534,7 +524,7 @@ class Config:
                 "upload_widths",
                 "filesearch_columns",
                 "filesearch_widths",
-                "hideflags"
+                "hideflags",
             ),
             "searches": (
                 "distrib_timer",
@@ -543,45 +533,17 @@ class Config:
                 "max_stored_results",
                 "re_filter",
                 "remove_special_chars",
-                "expand_searches"
+                "expand_searches",
             ),
-            "userinfo": (
-                "descrutf8",
-            ),
-            "private_rooms": (
-                "enabled",
-                "rooms"
-            ),
-            "logging": (
-                "logsdir",
-                "timestamps",
-                "readroomlogs"
-            ),
-            "ticker": (
-                "default",
-                "rooms",
-                "hide"
-            ),
-            "language": (
-                "language",
-                "setlanguage"
-            ),
-            "urls": (
-                "urlcatching",
-                "humanizeurls"
-            ),
-            "notifications": (
-                "notification_tab_icons",
-            ),
-            "words": (
-                "cycle",
-                "onematch",
-                "aliases",
-                "censorfill"
-            ),
-            "players": (
-                "default",
-            )
+            "userinfo": ("descrutf8",),
+            "private_rooms": ("enabled", "rooms"),
+            "logging": ("logsdir", "timestamps", "readroomlogs"),
+            "ticker": ("default", "rooms", "hide"),
+            "language": ("language", "setlanguage"),
+            "urls": ("urlcatching", "humanizeurls"),
+            "notifications": ("notification_tab_icons",),
+            "words": ("cycle", "onematch", "aliases", "censorfill"),
+            "players": ("default",),
         }
 
         self.create_config_folder()
@@ -598,6 +560,7 @@ class Config:
             apply_translations(language)
 
         from pynicotine.logfacility import log
+
         log.init_log_levels()
         log.update_folder_paths()
         log.add_debug("Using configuration: %s", self.config_file_path)
@@ -621,7 +584,7 @@ class Config:
         for section, option in (
             ("searches", "group_searches"),
             ("transfers", "groupdownloads"),
-            ("transfers", "groupuploads")
+            ("transfers", "groupuploads"),
         ):
             mode = self.sections[section].get(option, "folder_grouping")
 
@@ -648,8 +611,11 @@ class Config:
         # Migrate download/upload speed limit preference (3.3.0)
         if "uselimit" in self.sections["transfers"] or "usealtlimits" in self.sections["transfers"]:
             for option, use_primary_speed_limit in (
-                ("use_download_speed_limit", self.sections["transfers"].get("downloadlimit", 0) > 0),
-                ("use_upload_speed_limit", self.sections["transfers"].get("uselimit", False))
+                (
+                    "use_download_speed_limit",
+                    self.sections["transfers"].get("downloadlimit", 0) > 0,
+                ),
+                ("use_upload_speed_limit", self.sections["transfers"].get("uselimit", False)),
             ):
                 if self.sections["transfers"].get("usealtlimits", False):
                     use_speed_limit = "alternative"
@@ -705,14 +671,17 @@ class Config:
 
         for i in self._parser.sections():
             for j, val in self._parser.items(i, raw=True):
-
                 # Check if config section exists in defaults
                 if i not in self.defaults and i not in self.removed_options:
                     log.add_debug("Unknown config section '%s'", i)
 
                 # Check if config option exists in defaults
-                elif (j not in self.defaults.get(i, {}) and j not in self.removed_options.get(i, {})
-                        and i != "plugins" and j != "filter"):
+                elif (
+                    j not in self.defaults.get(i, {})
+                    and j not in self.removed_options.get(i, {})
+                    and i != "plugins"
+                    and j != "filter"
+                ):
                     log.add_debug("Unknown config option '%s' in section '%s'", (j, i))
 
                 else:
@@ -744,9 +713,11 @@ class Config:
                             eval_val = val
 
                         if i != "plugins" and j != "filter":
-                            if (isinstance(eval_val, type(default_val))
-                                    or (isinstance(default_val, bool)
-                                        and isinstance(eval_val, int) and eval_val in {0, 1})):
+                            if isinstance(eval_val, type(default_val)) or (
+                                isinstance(default_val, bool)
+                                and isinstance(eval_val, int)
+                                and eval_val in {0, 1}
+                            ):
                                 # Value is valid
                                 pass
 
@@ -759,11 +730,14 @@ class Config:
                         # Value was unexpected, reset option
                         self.sections[i][j] = default_val
 
-                        log.add("Config error: Couldn't decode '%s' section '%s' value '%s', value has been reset", (
-                            (i[:120] + "…") if len(i) > 120 else i,
-                            (j[:120] + "…") if len(j) > 120 else j,
-                            (val[:120] + "…") if len(val) > 120 else val
-                        ))
+                        log.add(
+                            "Config error: Couldn't decode '%s' section '%s' value '%s', value has been reset",
+                            (
+                                (i[:120] + "…") if len(i) > 120 else i,
+                                (j[:120] + "…") if len(j) > 120 else j,
+                                (val[:120] + "…") if len(val) > 120 else val,
+                            ),
+                        )
 
         # Add any default options not present in the config file
         for section, options in self.defaults.items():
@@ -780,13 +754,17 @@ class Config:
         # Check if server value is valid
         server_addr = self.sections["server"]["server"]
 
-        if (len(server_addr) != 2 or not isinstance(server_addr[0], str) or not isinstance(server_addr[1], int)):
+        if (
+            len(server_addr) != 2
+            or not isinstance(server_addr[0], str)
+            or not isinstance(server_addr[1], int)
+        ):
             self.sections["server"]["server"] = self.defaults["server"]["server"]
 
         # Check if port range value is valid
         port_range = self.sections["server"]["portrange"]
 
-        if (len(port_range) != 2 or not all(isinstance(i, int) for i in port_range)):
+        if len(port_range) != 2 or not all(isinstance(i, int) for i in port_range):
             self.sections["server"]["portrange"] = self.defaults["server"]["portrange"]
 
         self.config_loaded = True
@@ -840,6 +818,7 @@ class Config:
                 raise FileExistsError(f"File {file_path} exists")
 
             import tarfile
+
             with tarfile.open(file_path_encoded, "w:bz2") as tar:
                 if not os.path.exists(file_path_encoded):
                     raise FileNotFoundError("Config file missing")

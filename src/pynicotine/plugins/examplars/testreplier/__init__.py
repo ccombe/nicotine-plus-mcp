@@ -7,20 +7,12 @@ from pynicotine.pluginsystem import BasePlugin, ResponseThrottle
 
 
 class Plugin(BasePlugin):
-
     def __init__(self, *args, **kwargs):
 
         super().__init__(*args, **kwargs)
 
-        self.settings = {
-            "replies": ["Test failed."]
-        }
-        self.metasettings = {
-            "replies": {
-                "description": "Replies:",
-                "type": "list string"
-            }
-        }
+        self.settings = {"replies": ["Test failed."]}
+        self.metasettings = {"replies": {"description": "Replies:", "type": "list string"}}
 
         self.throttle = ResponseThrottle(self.core, self.human_name)
 

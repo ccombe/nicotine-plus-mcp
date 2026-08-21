@@ -11,7 +11,6 @@ from pynicotine.utils import humanize
 
 
 class Plugin(BasePlugin):
-
     def __init__(self, *args, **kwargs):
 
         super().__init__(*args, **kwargs)
@@ -19,35 +18,25 @@ class Plugin(BasePlugin):
         self.settings = {
             "api_key": "",
             "color": "Local",
-            "format": [
-                "* Title: %title%",
-                "* Duration: %duration% - Views: %views%"]
+            "format": ["* Title: %title%", "* Duration: %duration% - Views: %views%"],
         }
         self.metasettings = {
-            "api_key": {
-                "description": "YouTube Data v3 API key:",
-                "type": "string"
-            },
+            "api_key": {"description": "YouTube Data v3 API key:", "type": "string"},
             "color": {
                 "description": "Message color:",
                 "type": "dropdown",
-                "options": ("Remote", "Local", "Action", "Hilite")
+                "options": ("Remote", "Local", "Action", "Hilite"),
             },
-            "format": {
-                "description": "Message format",
-                "type": "list string"
-            }
+            "format": {"description": "Message format", "type": "list string"},
         }
 
-        self.last_video_id = {
-            "private": {},
-            "public": {}
-        }
+        self.last_video_id = {"private": {}, "public": {}}
 
     def incoming_public_chat_notification(self, room, user, line):
 
-        if (self.core.network_filter.is_user_ignored(user)
-                or self.core.network_filter.is_user_ip_ignored(user)):
+        if self.core.network_filter.is_user_ignored(
+            user
+        ) or self.core.network_filter.is_user_ip_ignored(user):
             return
 
         video_id = self.get_video_id("public", room, line)
@@ -63,8 +52,9 @@ class Plugin(BasePlugin):
 
     def incoming_private_chat_notification(self, user, line):
 
-        if (self.core.network_filter.is_user_ignored(user)
-                or self.core.network_filter.is_user_ip_ignored(user)):
+        if self.core.network_filter.is_user_ignored(
+            user
+        ) or self.core.network_filter.is_user_ip_ignored(user):
             return
 
         video_id = self.get_video_id("private", user, line)
@@ -80,8 +70,11 @@ class Plugin(BasePlugin):
 
     def get_video_id(self, mode, source, line):
 
-        match = re.search(r"(https?://((m|music)\.)?|www\.)youtu(\.be/|be\.com/(shorts/|live/|watch\S+v=))"
-                          r"(?P<video_id>[-\w]{11})", line)
+        match = re.search(
+            r"(https?://((m|music)\.)?|www\.)youtu(\.be/|be\.com/(shorts/|live/|watch\S+v=))"
+            r"(?P<video_id>[-\w]{11})",
+            line,
+        )
         if not match:
             return None
 
@@ -103,8 +96,14 @@ class Plugin(BasePlugin):
 
         try:
             from urllib.request import urlopen
-            with urlopen((f"https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails"
-                          f"&id={video_id}&key={api_key}"), timeout=10) as response:
+
+            with urlopen(
+                (
+                    f"https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails"
+                    f"&id={video_id}&key={api_key}"
+                ),
+                timeout=10,
+            ) as response:
                 response_body = response.read().decode("utf-8", "replace")
 
         except Exception as error:
@@ -169,8 +168,13 @@ class Plugin(BasePlugin):
             duration = self.get_duration(duration)
 
         return {
-            "%title%": title, "%description%": description, "%duration%": duration, "%quality%": quality,
-            "%channel%": channel, "%views%": views, "%likes%": likes
+            "%title%": title,
+            "%description%": description,
+            "%duration%": duration,
+            "%quality%": quality,
+            "%channel%": channel,
+            "%views%": views,
+            "%likes%": likes,
         }
 
     @staticmethod

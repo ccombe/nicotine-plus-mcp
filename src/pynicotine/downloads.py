@@ -65,9 +65,16 @@ class RequestedFolder:
 
 
 class Downloads(Transfers):
-    __slots__ = ("_download_filter_regex", "_requested_folders", "_requested_folder_token",
-                 "_folder_basename_byte_limits", "_pending_queue_messages", "_download_queue_timer_id",
-                 "_retry_connection_downloads_timer_id", "_retry_io_downloads_timer_id")
+    __slots__ = (
+        "_download_filter_regex",
+        "_requested_folders",
+        "_requested_folder_token",
+        "_folder_basename_byte_limits",
+        "_pending_queue_messages",
+        "_download_queue_timer_id",
+        "_retry_connection_downloads_timer_id",
+        "_retry_io_downloads_timer_id",
+    )
 
     def __init__(self):
 
@@ -97,7 +104,7 @@ class Downloads(Transfers):
             ("transfer-request", self._transfer_request),
             ("upload-denied", self._upload_denied),
             ("upload-failed", self._upload_failed),
-            ("user-status", self._user_status)
+            ("user-status", self._user_status),
         ):
             events.connect(event_name, callback)
 
@@ -122,15 +129,18 @@ class Downloads(Transfers):
 
         # Request queue position of queued downloads every 5 minutes
         self._download_queue_timer_id = events.schedule(
-            delay=300, callback=self._request_queue_positions, repeat=True)
+            delay=300, callback=self._request_queue_positions, repeat=True
+        )
 
         # Retry downloads failed due to connection issues every 3 minutes
         self._retry_connection_downloads_timer_id = events.schedule(
-            delay=180, callback=self._retry_failed_connection_downloads, repeat=True)
+            delay=180, callback=self._retry_failed_connection_downloads, repeat=True
+        )
 
         # Retry downloads failed due to file I/O errors every 15 minutes
         self._retry_io_downloads_timer_id = events.schedule(
-            delay=900, callback=self._retry_failed_io_downloads, repeat=True)
+            delay=900, callback=self._retry_failed_io_downloads, repeat=True
+        )
 
     def _server_disconnect(self, msg):
 
@@ -139,7 +149,7 @@ class Downloads(Transfers):
         for timer_id in (
             self._download_queue_timer_id,
             self._retry_connection_downloads_timer_id,
-            self._retry_io_downloads_timer_id
+            self._retry_io_downloads_timer_id,
         ):
             events.cancel_scheduled(timer_id)
 
@@ -210,6 +220,7 @@ class Downloads(Transfers):
 
             try:
                 import fcntl
+
                 try:
                     fcntl.lockf(transfer.file_handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except OSError as error:
@@ -226,23 +237,28 @@ class Downloads(Transfers):
             offset = transfer.file_handle.seek(0, os.SEEK_END)
 
         except OSError as error:
-            log.add(_("Cannot save file in %(folder_path)s: %(error)s"), {
-                "folder_path": incomplete_folder_path,
-                "error": error
-            })
+            log.add(
+                _("Cannot save file in %(folder_path)s: %(error)s"),
+                {"folder_path": incomplete_folder_path, "error": error},
+            )
             incomplete_file_path = None
             self._abort_transfer(transfer, status=TransferStatus.DOWNLOAD_FOLDER_ERROR)
             core.notifications.show_download_notification(
-                str(error), title=_("Download Folder Error"), high_priority=True)
+                str(error), title=_("Download Folder Error"), high_priority=True
+            )
 
         return incomplete_file_path, offset
 
     def _move_finished_transfer(self, transfer, incomplete_file_path):
 
-        download_folder_path = transfer.folder_path or self.get_default_download_folder(transfer.username)
+        download_folder_path = transfer.folder_path or self.get_default_download_folder(
+            transfer.username
+        )
         download_folder_path_encoded = encode_path(download_folder_path)
 
-        download_basename = self.get_download_basename(transfer.virtual_path, download_folder_path, avoid_conflict=True)
+        download_basename = self.get_download_basename(
+            transfer.virtual_path, download_folder_path, avoid_conflict=True
+        )
         download_file_path = safe_path_join(download_folder_path, download_basename)
 
         try:
@@ -253,11 +269,12 @@ class Downloads(Transfers):
 
         except OSError as error:
             log.add(
-                _("Couldn't move '%(tempfile)s' to '%(file)s': %(error)s"), {
+                _("Couldn't move '%(tempfile)s' to '%(file)s': %(error)s"),
+                {
                     "tempfile": incomplete_file_path.decode("utf-8", "replace"),
                     "file": download_file_path,
-                    "error": error
-                }
+                    "error": error,
+                },
             )
             self._abort_transfer(transfer, status=TransferStatus.DOWNLOAD_FOLDER_ERROR)
             core.notifications.show_download_notification(
@@ -295,7 +312,9 @@ class Downloads(Transfers):
 
             download_filters.append(dfilter)
 
-        self._download_filter_regex = re.compile("(\\\\(" + "|".join(download_filters) + ")$)", flags=re.IGNORECASE)
+        self._download_filter_regex = re.compile(
+            "(\\\\(" + "|".join(download_filters) + ")$)", flags=re.IGNORECASE
+        )
 
         if not num_failed_filters:
             return
@@ -304,8 +323,9 @@ class Downloads(Transfers):
             ngettext(
                 "%(num)s download filter contains an invalid regular expression",
                 "%(num)s download filters contain invalid regular expressions",
-                num_failed_filters
-            ), {"num": num_failed_filters}
+                num_failed_filters,
+            ),
+            {"num": num_failed_filters},
         )
 
     def update_transfer_limits(self):
@@ -336,8 +356,11 @@ class Downloads(Transfers):
         virtual_path = transfer.virtual_path
         size = transfer.size
 
-        if (transfer.status != TransferStatus.FINISHED
-                and transfer.current_byte_offset is not None and transfer.current_byte_offset >= transfer.size):
+        if (
+            transfer.status != TransferStatus.FINISHED
+            and transfer.current_byte_offset is not None
+            and transfer.current_byte_offset >= transfer.size
+        ):
             incomplete_file_path, offset = self._open_incomplete_transfer(transfer)
 
             if not incomplete_file_path:
@@ -352,8 +375,11 @@ class Downloads(Transfers):
 
             self._close_file(transfer)
 
-        if (not bypass_filter and self._download_filter_regex is not None
-                and self._download_filter_regex.search(virtual_path) is not None):
+        if (
+            not bypass_filter
+            and self._download_filter_regex is not None
+            and self._download_filter_regex.search(virtual_path) is not None
+        ):
             log.add_transfer("Filtering: %s", virtual_path)
 
             if not self._auto_clear_transfer(transfer):
@@ -362,7 +388,8 @@ class Downloads(Transfers):
             return False
 
         _file_path, file_exists = self.get_complete_download_file_path(
-            username, virtual_path, size, transfer.folder_path)
+            username, virtual_path, size, transfer.folder_path
+        )
 
         if file_exists:
             # File was already downloaded previously, mark as finished
@@ -429,11 +456,9 @@ class Downloads(Transfers):
 
         if config.sections["notifications"]["notification_popup_file"]:
             core.notifications.show_download_notification(
-                _("%(file)s downloaded from %(user)s") % {
-                    "user": username,
-                    "file": os.path.basename(file_path)
-                },
-                title=_("File Downloaded")
+                _("%(file)s downloaded from %(user)s")
+                % {"user": username, "file": os.path.basename(file_path)},
+                title=_("File Downloaded"),
             )
 
         command = config.sections["transfers"]["afterfinish"]
@@ -444,10 +469,10 @@ class Downloads(Transfers):
                 log.add(_("Executed: %s"), command)
 
             except Exception as error:
-                log.add(_("Executing '%(command)s' failed: %(error)s"), {
-                    "command": command,
-                    "error": error
-                })
+                log.add(
+                    _("Executing '%(command)s' failed: %(error)s"),
+                    {"command": command, "error": error},
+                )
 
     def _folder_downloaded_actions(self, username, folder_path):
 
@@ -460,7 +485,7 @@ class Downloads(Transfers):
         for downloads in (
             self.queued_users.get(username, {}),
             self.active_users.get(username, {}),
-            self.failed_users.get(username, {})
+            self.failed_users.get(username, {}),
         ):
             for download in downloads.values():
                 if download.folder_path == folder_path:
@@ -470,11 +495,9 @@ class Downloads(Transfers):
 
         if config.sections["notifications"]["notification_popup_folder"]:
             core.notifications.show_download_notification(
-                _("%(folder)s downloaded from %(user)s") % {
-                    "user": username,
-                    "folder": folder_path
-                },
-                title=_("Folder Downloaded")
+                _("%(folder)s downloaded from %(user)s")
+                % {"user": username, "folder": folder_path},
+                title=_("Folder Downloaded"),
             )
 
         command = config.sections["transfers"]["afterfolder"]
@@ -485,10 +508,10 @@ class Downloads(Transfers):
                 log.add(_("Executed on folder: %s"), command)
 
             except Exception as error:
-                log.add(_("Executing '%(command)s' failed: %(error)s"), {
-                    "command": command,
-                    "error": error
-                })
+                log.add(
+                    _("Executing '%(command)s' failed: %(error)s"),
+                    {"command": command, "error": error},
+                )
 
     def _finish_transfer(self, transfer):
 
@@ -520,23 +543,21 @@ class Downloads(Transfers):
         self._file_downloaded_actions(username, download_file_path)
         self._folder_downloaded_actions(username, transfer.folder_path)
 
-        core.pluginhandler.download_finished_notification(username, virtual_path, download_file_path)
+        core.pluginhandler.download_finished_notification(
+            username, virtual_path, download_file_path
+        )
 
         log.add_download(
-            _("Download finished: user %(user)s, file %(file)s"), {
-                "user": username,
-                "file": virtual_path
-            }
+            _("Download finished: user %(user)s, file %(file)s"),
+            {"user": username, "file": virtual_path},
         )
 
     def _abort_transfer(self, transfer, status=None, denied_message=None, update_parent=True):
 
         if transfer.file_handle is not None:
             log.add_download(
-                _("Download aborted, user %(user)s file %(file)s"), {
-                    "user": transfer.username,
-                    "file": transfer.virtual_path
-                }
+                _("Download aborted, user %(user)s file %(file)s"),
+                {"user": transfer.username, "file": transfer.virtual_path},
             )
 
         super()._abort_transfer(transfer, status=status, denied_message=denied_message)
@@ -561,7 +582,9 @@ class Downloads(Transfers):
 
         incomplete_download_folder_path = self.get_incomplete_download_folder()
         allowed_incomplete_file_paths = {
-            encode_path(self.get_incomplete_download_file_path(transfer.username, transfer.virtual_path))
+            encode_path(
+                self.get_incomplete_download_file_path(transfer.username, transfer.virtual_path)
+            )
             for transfer in self.transfers.values()
             if transfer.current_byte_offset and transfer.status != TransferStatus.FINISHED
         }
@@ -582,9 +605,11 @@ class Downloads(Transfers):
                     basename = entry.name
 
                     # Skip files that are not incomplete downloads
-                    if (not basename.startswith(prefix)
-                            or len(basename) <= (prefix_len + md5_len)
-                            or not md5_regex.match(basename[prefix_len:prefix_len + md5_len])):
+                    if (
+                        not basename.startswith(prefix)
+                        or len(basename) <= (prefix_len + md5_len)
+                        or not md5_regex.match(basename[prefix_len : prefix_len + md5_len])
+                    ):
                         continue
 
                     # Incomplete file no longer has a download associated with it. Delete it.
@@ -593,7 +618,9 @@ class Downloads(Transfers):
                         log.add_transfer("Deleted stale incomplete download %s", entry.path)
 
                     except OSError as error:
-                        log.add_transfer("Cannot delete incomplete download %s: %s", (entry.path, error))
+                        log.add_transfer(
+                            "Cannot delete incomplete download %s: %s", (entry.path, error)
+                        )
 
         except OSError as error:
             log.add_transfer("Cannot read incomplete download folder: %s", error)
@@ -603,13 +630,16 @@ class Downloads(Transfers):
         for download in self.queued_transfers:
             core.send_message_to_peer(
                 download.username,
-                PlaceInQueueRequest(download.virtual_path, download.legacy_attempt)
+                PlaceInQueueRequest(download.virtual_path, download.legacy_attempt),
             )
 
     def _retry_failed_connection_downloads(self):
 
         statuses = {
-            TransferStatus.CONNECTION_CLOSED, TransferStatus.CONNECTION_TIMEOUT, TransferRejectReason.PENDING_SHUTDOWN}
+            TransferStatus.CONNECTION_CLOSED,
+            TransferStatus.CONNECTION_TIMEOUT,
+            TransferRejectReason.PENDING_SHUTDOWN,
+        }
 
         for failed_downloads in self.failed_users.copy().values():
             for download in failed_downloads.copy().values():
@@ -624,7 +654,10 @@ class Downloads(Transfers):
     def _retry_failed_io_downloads(self):
 
         statuses = {
-            TransferStatus.DOWNLOAD_FOLDER_ERROR, TransferStatus.LOCAL_FILE_ERROR, TransferRejectReason.FILE_READ_ERROR}
+            TransferStatus.DOWNLOAD_FOLDER_ERROR,
+            TransferStatus.LOCAL_FILE_ERROR,
+            TransferRejectReason.FILE_READ_ERROR,
+        }
 
         for failed_downloads in self.failed_users.copy().values():
             for download in failed_downloads.copy().values():
@@ -669,7 +702,9 @@ class Downloads(Transfers):
 
         return False
 
-    def get_folder_destination(self, username, folder_path, root_folder_path=None, download_folder_path=None):
+    def get_folder_destination(
+        self, username, folder_path, root_folder_path=None, download_folder_path=None
+    ):
 
         # Remove parent folders of the requested folder from path
         parent_folder_path = root_folder_path if root_folder_path else folder_path
@@ -685,7 +720,9 @@ class Downloads(Transfers):
 
     def get_default_download_folder(self, username=None):
 
-        download_folder_path = os.path.normpath(os.path.expandvars(config.sections["transfers"]["downloaddir"]))
+        download_folder_path = os.path.normpath(
+            os.path.expandvars(config.sections["transfers"]["downloaddir"])
+        )
 
         # Check if username subfolders should be created for downloads
         if username and config.sections["transfers"]["usernamesubfolders"]:
@@ -740,7 +777,9 @@ class Downloads(Transfers):
 
         return corrected_basename
 
-    def get_complete_download_file_path(self, username, virtual_path, size, download_folder_path=None):
+    def get_complete_download_file_path(
+        self, username, virtual_path, size, download_folder_path=None
+    ):
         """Returns the download path of a complete download, if available."""
 
         if not download_folder_path:
@@ -790,7 +829,8 @@ class Downloads(Transfers):
         """Returns the current file path of a download."""
 
         file_path, file_exists = self.get_complete_download_file_path(
-            transfer.username, transfer.virtual_path, transfer.size, transfer.folder_path)
+            transfer.username, transfer.virtual_path, transfer.size, transfer.folder_path
+        )
 
         if file_exists or transfer.status == TransferStatus.FINISHED:
             return file_path
@@ -826,20 +866,35 @@ class Downloads(Transfers):
             AddAllowedResponse(FolderContentsResponse, username + folder_path)
         )
         core.send_message_to_peer(
-            username, FolderContentsRequest(
-                folder_path, self._requested_folder_token, legacy_client=requested_folder.legacy_attempt
-            )
+            username,
+            FolderContentsRequest(
+                folder_path,
+                self._requested_folder_token,
+                legacy_client=requested_folder.legacy_attempt,
+            ),
         )
 
-    def enqueue_download(self, username, virtual_path, folder_path=None, size=0, file_attributes=None,
-                         bypass_filter=False, paused=False):
+    def enqueue_download(
+        self,
+        username,
+        virtual_path,
+        folder_path=None,
+        size=0,
+        file_attributes=None,
+        bypass_filter=False,
+        paused=False,
+    ):
 
         transfer = self.transfers.get(username + virtual_path)
 
         if not folder_path:
             folder_path = self.get_default_download_folder(username)
 
-        if transfer is not None and transfer.folder_path != folder_path and transfer.status == TransferStatus.FINISHED:
+        if (
+            transfer is not None
+            and transfer.folder_path != folder_path
+            and transfer.status == TransferStatus.FINISHED
+        ):
             # Only one user + virtual path transfer possible at a time, remove the old one
             self._clear_transfer(transfer, update_parent=False)
             transfer = None
@@ -848,7 +903,9 @@ class Downloads(Transfers):
             # Duplicate download found, stop here
             return
 
-        transfer = Transfer(username, virtual_path, folder_path, size, file_attributes, TransferStatus.PAUSED)
+        transfer = Transfer(
+            username, virtual_path, folder_path, size, file_attributes, TransferStatus.PAUSED
+        )
 
         self._append_transfer(transfer)
 
@@ -879,7 +936,7 @@ class Downloads(Transfers):
             # To avoid accidentally bypassing filters, ensure that only a single file is selected,
             # and it has the "Filtered" status.
 
-            bypass_filter = (num_downloads == 1 and download.status == TransferStatus.FILTERED)
+            bypass_filter = num_downloads == 1 and download.status == TransferStatus.FILTERED
             self.retry_download(download, bypass_filter)
 
     def abort_downloads(self, downloads, status=TransferStatus.PAUSED):
@@ -909,7 +966,8 @@ class Downloads(Transfers):
                     continue
 
                 _file_path, file_exists = self.get_complete_download_file_path(
-                    download.username, download.virtual_path, download.size, download.folder_path)
+                    download.username, download.virtual_path, download.size, download.folder_path
+                )
 
                 if file_exists:
                     continue
@@ -935,7 +993,9 @@ class Downloads(Transfers):
 
         username = msg.user
 
-        if not any(username in users for users in (self.active_users, self.queued_users, self.failed_users)):
+        if not any(
+            username in users for users in (self.active_users, self.queued_users, self.failed_users)
+        ):
             # Ignore irrelevant user status updates
             return
 
@@ -1008,8 +1068,10 @@ class Downloads(Transfers):
         else:
             status = TransferStatus.CONNECTION_CLOSED
 
-        log.add_transfer("Download attempt for file %s from user %s failed with status %s",
-                         (virtual_path, username, status))
+        log.add_transfer(
+            "Download attempt for file %s from user %s failed with status %s",
+            (virtual_path, username, status),
+        )
         self._abort_transfer(download, status=status)
 
     def _requested_folder_timeout(self, requested_folder, is_offline=False):
@@ -1027,14 +1089,18 @@ class Downloads(Transfers):
         requested_folder.request_timer_id = None
 
         if requested_folder.has_retried:
-            log.add_transfer("Folder content request for folder %s from user %s timed out, "
-                             "giving up", (folder_path, username))
+            log.add_transfer(
+                "Folder content request for folder %s from user %s timed out, giving up",
+                (folder_path, username),
+            )
             del self._requested_folders[username][folder_path]
             events.emit("folder-contents-failed", username, folder_path, is_offline)
             return
 
-        log.add_transfer("Folder content request for folder %s from user %s timed out, "
-                         "retrying", (folder_path, username))
+        log.add_transfer(
+            "Folder content request for folder %s from user %s timed out, retrying",
+            (folder_path, username),
+        )
 
         requested_folder.has_retried = True
         self.request_folder(username, folder_path)
@@ -1064,8 +1130,10 @@ class Downloads(Transfers):
             msg.token = msg.dir = None
             return
 
-        log.add_transfer("Received response for folder content request for folder %s "
-                         "from user %s", (folder_path, username))
+        log.add_transfer(
+            "Received response for folder content request for folder %s from user %s",
+            (folder_path, username),
+        )
 
         if requested_folder.request_timer_id is not None:
             events.cancel_scheduled(requested_folder.request_timer_id)
@@ -1088,9 +1156,11 @@ class Downloads(Transfers):
         username = msg.username
         response = self._transfer_request_downloads(msg)
 
-        log.add_transfer("Responding to download request with token %s for file %s "
-                         "from user: %s, allowed: %s, reason: %s",
-                         (response.token, msg.file, username, response.allowed, response.reason))
+        log.add_transfer(
+            "Responding to download request with token %s for file %s "
+            "from user: %s, allowed: %s, reason: %s",
+            (response.token, msg.file, username, response.allowed, response.reason),
+        )
 
         core.send_message_to_peer(username, response)
 
@@ -1101,11 +1171,14 @@ class Downloads(Transfers):
         size = msg.filesize
         token = msg.token
 
-        log.add_transfer("Received download request with token %s for file %s from user %s",
-                         (token, virtual_path, username))
+        log.add_transfer(
+            "Received download request with token %s for file %s from user %s",
+            (token, virtual_path, username),
+        )
 
-        download = (self.queued_users.get(username, {}).get(virtual_path)
-                    or self.failed_users.get(username, {}).get(virtual_path))
+        download = self.queued_users.get(username, {}).get(virtual_path) or self.failed_users.get(
+            username, {}
+        ).get(virtual_path)
 
         if download is not None:
             # Remote peer is signaling a transfer is ready, attempting to download it
@@ -1140,7 +1213,9 @@ class Downloads(Transfers):
 
         elif self.can_send_any_files(username):
             # Check if download exists in our default download folder
-            _file_path, file_exists = self.get_complete_download_file_path(username, virtual_path, size)
+            _file_path, file_exists = self.get_complete_download_file_path(
+                username, virtual_path, size
+            )
 
             if file_exists:
                 cancel_reason = TransferRejectReason.COMPLETE
@@ -1148,7 +1223,9 @@ class Downloads(Transfers):
                 # If this file is not in your download queue, then it must be
                 # a remotely initiated download and someone is manually uploading to you
                 parent_folder_path = virtual_path.replace("/", "\\").split("\\")[-2]
-                received_folder_path = os.path.normpath(os.path.expandvars(config.sections["transfers"]["uploaddir"]))
+                received_folder_path = os.path.normpath(
+                    os.path.expandvars(config.sections["transfers"]["uploaddir"])
+                )
                 folder_path = safe_path_join(received_folder_path, username, parent_folder_path)
 
                 transfer = Transfer(username, virtual_path, folder_path, size)
@@ -1167,8 +1244,10 @@ class Downloads(Transfers):
         if transfer.request_timer_id is None:
             return
 
-        log.add_transfer("Download %s with token %s for user %s timed out",
-                         (transfer.virtual_path, transfer.token, transfer.username))
+        log.add_transfer(
+            "Download %s with token %s for user %s timed out",
+            (transfer.virtual_path, transfer.token, transfer.username),
+        )
 
         super()._transfer_timeout(transfer)
 
@@ -1195,14 +1274,19 @@ class Downloads(Transfers):
         download = self.active_users.get(username, {}).get(token)
 
         if download is None or download.sock is not None:
-            log.add_transfer("Received file transfer init message with unknown token %s, closing connection", token)
+            log.add_transfer(
+                "Received file transfer init message with unknown token %s, closing connection",
+                token,
+            )
             core.send_message_to_network_thread(CloseConnection(msg.sock))
             return
 
         virtual_path = download.virtual_path
 
-        log.add_transfer("Received file download init with token %s for file %s from user %s",
-                         (token, virtual_path, username))
+        log.add_transfer(
+            "Received file download init with token %s for file %s from user %s",
+            (token, virtual_path, username),
+        )
 
         incomplete_file_path, offset = self._open_incomplete_transfer(download)
         need_update = False
@@ -1216,17 +1300,20 @@ class Downloads(Transfers):
             core.statistics.append_stat_value("started_downloads", 1)
 
             log.add_download(
-                _("Download started: user %(user)s, file %(file)s"), {
-                    "user": username,
-                    "file": incomplete_file_path
-                }
+                _("Download started: user %(user)s, file %(file)s"),
+                {"user": username, "file": incomplete_file_path},
             )
 
             if download.size > offset:
                 download.status = TransferStatus.TRANSFERRING
-                core.send_message_to_network_thread(DownloadFile(
-                    sock=sock, token=token, file=download.file_handle, leftbytes=(download.size - offset)
-                ))
+                core.send_message_to_network_thread(
+                    DownloadFile(
+                        sock=sock,
+                        token=token,
+                        file=download.file_handle,
+                        leftbytes=(download.size - offset),
+                    )
+                )
                 core.send_message_to_peer(username, FileOffset(sock, offset))
                 need_update = True
             else:
@@ -1238,7 +1325,9 @@ class Downloads(Transfers):
 
         if incomplete_file_path:
             # Must be emitted after the final update to prevent inconsistent state
-            core.pluginhandler.download_started_notification(username, virtual_path, incomplete_file_path)
+            core.pluginhandler.download_started_notification(
+                username, virtual_path, incomplete_file_path
+            )
 
     def _upload_denied(self, msg):
         """Peer code 50."""
@@ -1260,8 +1349,11 @@ class Downloads(Transfers):
             # The peer is possibly using an old client that doesn't support Unicode
             # (Soulseek NS). Attempt to request file name encoded as latin-1 once.
 
-            log.add_transfer("User %s responded with reason '%s' for download request %s. "
-                             "Attempting to request file as latin-1.", (username, reason, virtual_path))
+            log.add_transfer(
+                "User %s responded with reason '%s' for download request %s. "
+                "Attempting to request file as latin-1.",
+                (username, reason, virtual_path),
+            )
 
             self._dequeue_transfer(download)
             download.legacy_attempt = True
@@ -1271,8 +1363,10 @@ class Downloads(Transfers):
 
             return
 
-        if (reason in {TransferRejectReason.TOO_MANY_FILES, TransferRejectReason.TOO_MANY_MEGABYTES}
-                or reason.startswith("User limit of")):
+        if reason in {
+            TransferRejectReason.TOO_MANY_FILES,
+            TransferRejectReason.TOO_MANY_MEGABYTES,
+        } or reason.startswith("User limit of"):
             # Make limited downloads appear as queued, and automatically resume them later
             reason = TransferRejectReason.QUEUED
             self._user_queue_limits[username] = max(5, len(queued_downloads) - 1)
@@ -1280,8 +1374,10 @@ class Downloads(Transfers):
         self._abort_transfer(download, status=reason)
         self._update_transfer(download)
 
-        log.add_transfer("Download request denied by user %s for file %s. Reason: %s",
-                         (username, virtual_path, msg.reason))
+        log.add_transfer(
+            "Download request denied by user %s for file %s. Reason: %s",
+            (username, virtual_path, msg.reason),
+        )
 
     def _upload_failed(self, msg):
         """Peer code 46."""
@@ -1293,12 +1389,17 @@ class Downloads(Transfers):
         if download is None:
             return
 
-        if (download.token not in self.active_users.get(username, {})
-                and virtual_path not in self.failed_users.get(username, {})
-                and virtual_path not in self.queued_users.get(username, {})):
+        if (
+            download.token not in self.active_users.get(username, {})
+            and virtual_path not in self.failed_users.get(username, {})
+            and virtual_path not in self.queued_users.get(username, {})
+        ):
             return
 
-        if download.status in {TransferStatus.DOWNLOAD_FOLDER_ERROR, TransferStatus.LOCAL_FILE_ERROR}:
+        if download.status in {
+            TransferStatus.DOWNLOAD_FOLDER_ERROR,
+            TransferStatus.LOCAL_FILE_ERROR,
+        }:
             # Local error, no need to retry
             return
 
@@ -1321,8 +1422,10 @@ class Downloads(Transfers):
         self._abort_transfer(download, status=TransferStatus.CONNECTION_CLOSED)
         download.retry_attempt = False
 
-        log.add_transfer("Upload attempt by user %s for file %s failed. Reason: %s",
-                         (virtual_path, username, download.status))
+        log.add_transfer(
+            "Upload attempt by user %s for file %s failed. Reason: %s",
+            (virtual_path, username, download.status),
+        )
 
     def _file_download_progress(self, username, token, bytes_left, speed=None):
         """A file download is in progress."""
@@ -1337,8 +1440,10 @@ class Downloads(Transfers):
             download.request_timer_id = None
 
         self._update_transfer_progress(
-            download, stat_id="downloaded_size",
-            current_byte_offset=(download.size - bytes_left), speed=speed
+            download,
+            stat_id="downloaded_size",
+            current_byte_offset=(download.size - bytes_left),
+            speed=speed,
         )
         self._update_transfer(download)
 
@@ -1353,7 +1458,10 @@ class Downloads(Transfers):
         if download.sock != sock:
             return
 
-        if download.current_byte_offset is not None and download.current_byte_offset >= download.size:
+        if (
+            download.current_byte_offset is not None
+            and download.current_byte_offset >= download.size
+        ):
             self._finish_transfer(download)
             return
 

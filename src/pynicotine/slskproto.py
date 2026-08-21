@@ -83,8 +83,16 @@ from pynicotine.utils import human_speed
 
 
 class Connection:
-    __slots__ = ("sock", "addr", "io_events", "is_established", "in_buffer", "out_buffer",
-                 "last_active", "recv_size")
+    __slots__ = (
+        "sock",
+        "addr",
+        "io_events",
+        "is_established",
+        "in_buffer",
+        "out_buffer",
+        "last_active",
+        "recv_size",
+    )
 
     def __init__(self, sock=None, addr=None, io_events=None):
 
@@ -135,7 +143,6 @@ class ConnectionInitClosedError(Exception):
 
 
 class NetworkInterfaces:
-
     IP_BIND_ADDRESS_NO_PORT = SO_BINDTODEVICE = None
 
     if sys.platform == "win32":
@@ -165,19 +172,19 @@ class NetworkInterfaces:
             ("sin_family", wintypes.USHORT),
             ("sin_port", wintypes.USHORT),
             ("sin_addr", wintypes.BYTE * 4),
-            ("sin_zero", wintypes.CHAR * 8)
+            ("sin_zero", wintypes.CHAR * 8),
         ]
 
         SocketAddress._fields_ = [  # pylint: disable=protected-access
             ("lp_sockaddr", POINTER(SockaddrIn)),
-            ("i_sockaddr_length", wintypes.INT)
+            ("i_sockaddr_length", wintypes.INT),
         ]
 
         IpAdapterUnicastAddress._fields_ = [  # pylint: disable=protected-access
             ("length", wintypes.ULONG),
             ("flags", wintypes.DWORD),
             ("next", POINTER(IpAdapterUnicastAddress)),
-            ("address", SocketAddress)
+            ("address", SocketAddress),
         ]
 
         IpAdapterAddresses._fields_ = [  # pylint: disable=protected-access
@@ -191,7 +198,7 @@ class NetworkInterfaces:
             ("first_dns_server_address", wintypes.LPVOID),
             ("dns_suffix", wintypes.LPWSTR),
             ("description", wintypes.LPWSTR),
-            ("friendly_name", wintypes.LPWSTR)
+            ("friendly_name", wintypes.LPWSTR),
         ]
 
     elif sys.platform == "linux":
@@ -200,13 +207,13 @@ class NetworkInterfaces:
         SO_BINDTODEVICE = 25
 
     elif sys.platform.startswith("sunos"):
-        SIOCGIFADDR = -0x3fdf96f3  # Solaris
+        SIOCGIFADDR = -0x3FDF96F3  # Solaris
 
     elif sys.platform.startswith("haiku"):
-        SIOCGIFADDR = 0x22c7
+        SIOCGIFADDR = 0x22C7
 
     else:
-        SIOCGIFADDR = 0xc0206921   # macOS, *BSD
+        SIOCGIFADDR = 0xC0206921  # macOS, *BSD
 
     @classmethod
     def _get_interface_addresses_win32(cls):
@@ -230,7 +237,11 @@ class NetworkInterfaces:
             )
             return_value = windll.Iphlpapi.GetAdaptersAddresses(
                 cls.AF_INET,
-                (cls.GAA_FLAG_SKIP_ANYCAST | cls.GAA_FLAG_SKIP_MULTICAST | cls.GAA_FLAG_SKIP_DNS_SERVER),
+                (
+                    cls.GAA_FLAG_SKIP_ANYCAST
+                    | cls.GAA_FLAG_SKIP_MULTICAST
+                    | cls.GAA_FLAG_SKIP_DNS_SERVER
+                ),
                 None,
                 p_adapter_addresses,
                 byref(adapter_addresses_size),
@@ -246,7 +257,9 @@ class NetworkInterfaces:
             if adapter_addresses.first_unicast_address:
                 interface_name = adapter_addresses.friendly_name
                 socket_address = adapter_addresses.first_unicast_address[0].address
-                interface_addresses[interface_name] = socket.inet_ntoa(socket_address.lp_sockaddr[0].sin_addr)
+                interface_addresses[interface_name] = socket.inet_ntoa(
+                    socket_address.lp_sockaddr[0].sin_addr
+                )
 
             p_adapter_addresses = adapter_addresses.next
 
@@ -271,15 +284,17 @@ class NetworkInterfaces:
                 import fcntl
 
                 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-                    ip_interface = fcntl.ioctl(sock.fileno(),
-                                               cls.SIOCGIFADDR,
-                                               struct.pack("256s", interface_name.encode()))
+                    ip_interface = fcntl.ioctl(
+                        sock.fileno(), cls.SIOCGIFADDR, struct.pack("256s", interface_name.encode())
+                    )
 
                     ip_address = socket.inet_ntoa(ip_interface[20:24])
                     interface_addresses[interface_name] = ip_address
 
             except (ImportError, OSError) as error:
-                log.add_debug("Failed to get IP address for network interface %s: %s", (interface_name, error))
+                log.add_debug(
+                    "Failed to get IP address for network interface %s: %s", (interface_name, error)
+                )
                 continue
 
         return interface_addresses
@@ -317,8 +332,11 @@ class NetworkInterfaces:
                 return
 
             except PermissionError as error:
-                log.add_debug("Failed to bind socket to network interface with SO_BINDTODEVICE. "
-                              "Falling back to socket.bind(). Error: %s", error)
+                log.add_debug(
+                    "Failed to bind socket to network interface with SO_BINDTODEVICE. "
+                    "Falling back to socket.bind(). Error: %s",
+                    error,
+                )
 
                 # We only need to bind to the interface address, not a port.
                 # Set IP_BIND_ADDRESS_NO_PORT to avoid reserving an ephemeral port in bind(),
@@ -342,21 +360,19 @@ class NetworkThread(Thread):
     INDIRECT_REQUEST_TIMEOUT = 20
     CONNECTION_MAX_IDLE = 60
     CONNECTION_MAX_IDLE_GHOST = 10
-    USER_ADDRESS_TTL = 1800                      # 30 minutes
-    CONNECTION_BACKLOG_LENGTH = 65535            # OS limit can be lower
-    MAX_INCOMING_MESSAGE_SIZE_448M = 469762048   # 448 MiB, to leave headroom for large shares
-    MAX_INCOMING_MESSAGE_SIZE_16M = 16777216     # 16 MiB
-    MAX_INCOMING_MESSAGE_SIZE_1M = 1048576       # 1 MiB
-    MAX_INCOMING_MESSAGE_SIZE_16K = 16384        # 16 KiB
-    TCP_BUFFER_SIZE_MEDIUM = 208896              # 204 KiB, maximum limit NetBSD accepts by default
-    TCP_BUFFER_SIZE_SMALL = 16384                # 16 KiB
-    MAX_ACCEPTED_USERNAME_SIZE = 256             # 256 bytes, for future flexibility beyond the actual 30 byte limit
+    USER_ADDRESS_TTL = 1800  # 30 minutes
+    CONNECTION_BACKLOG_LENGTH = 65535  # OS limit can be lower
+    MAX_INCOMING_MESSAGE_SIZE_448M = 469762048  # 448 MiB, to leave headroom for large shares
+    MAX_INCOMING_MESSAGE_SIZE_16M = 16777216  # 16 MiB
+    MAX_INCOMING_MESSAGE_SIZE_1M = 1048576  # 1 MiB
+    MAX_INCOMING_MESSAGE_SIZE_16K = 16384  # 16 KiB
+    TCP_BUFFER_SIZE_MEDIUM = 208896  # 204 KiB, maximum limit NetBSD accepts by default
+    TCP_BUFFER_SIZE_SMALL = 16384  # 16 KiB
+    MAX_ACCEPTED_USERNAME_SIZE = (
+        256  # 256 bytes, for future flexibility beyond the actual 30 byte limit
+    )
     SERVER_USERNAME = "server"
-    ALLOWED_PEER_CONN_TYPES = {
-        ConnectionType.PEER,
-        ConnectionType.FILE,
-        ConnectionType.DISTRIBUTED
-    }
+    ALLOWED_PEER_CONN_TYPES = {ConnectionType.PEER, ConnectionType.FILE, ConnectionType.DISTRIBUTED}
 
     # Looping max ~240 times per second (SLEEP_MIN_IDLE) on high activity
     # ~20 (SLEEP_MAX_IDLE + SLEEP_MIN_IDLE) by default
@@ -370,7 +386,7 @@ class NetworkThread(Thread):
         # breathing room for opening both peer sockets and regular files (file transfers,
         # log files etc.)
 
-        _SOFT_FILE_LIMIT, HARD_FILE_LIMIT = resource.getrlimit(resource.RLIMIT_NOFILE)    # pylint: disable=no-member
+        _SOFT_FILE_LIMIT, HARD_FILE_LIMIT = resource.getrlimit(resource.RLIMIT_NOFILE)  # pylint: disable=no-member
         MAX_FILE_LIMIT = min(HARD_FILE_LIMIT, 10240)
 
         resource.setrlimit(resource.RLIMIT_NOFILE, (MAX_FILE_LIMIT, MAX_FILE_LIMIT))  # pylint: disable=no-member
@@ -454,7 +470,7 @@ class NetworkThread(Thread):
             ("enable-message-queue", self._enable_message_queue),
             ("queue-network-message", self._queue_network_message),
             ("schedule-quit", self._schedule_quit),
-            ("start", self.start)
+            ("start", self.start),
         ):
             events.connect(event_name, callback)
 
@@ -557,8 +573,13 @@ class NetworkThread(Thread):
 
         except OSError as error:
             self._set_server_timer(use_fixed_timeout=True)
-            log.add(_("Cannot listen on port %(port)s. Ensure no other application uses it, or choose a "
-                      "different port. Error: %(error)s"), {"port": self._listen_port, "error": error})
+            log.add(
+                _(
+                    "Cannot listen on port %(port)s. Ensure no other application uses it, or choose a "
+                    "different port. Error: %(error)s"
+                ),
+                {"port": self._listen_port, "error": error},
+            )
             self._listen_port = None
             return False
 
@@ -596,16 +617,21 @@ class NetworkThread(Thread):
         conn_type = init.conn_type
         token = init.indirect_token
 
-        log.add_conn("Indirect connect request of type %s to user %s with "
-                     "token %s failed", (conn_type, username, token))
+        log.add_conn(
+            "Indirect connect request of type %s to user %s with token %s failed",
+            (conn_type, username, token),
+        )
 
         if init.sock is not None:
             return
 
         # No direct connection was established, give up
         events.emit_main_thread(
-            "peer-connection-error", username=username, conn_type=conn_type,
-            msgs=init.outgoing_msgs[:], is_offline=False
+            "peer-connection-error",
+            username=username,
+            conn_type=conn_type,
+            msgs=init.outgoing_msgs[:],
+            is_offline=False,
         )
         init.outgoing_msgs.clear()
         self._username_init_msgs.pop(username + conn_type, None)
@@ -618,7 +644,10 @@ class NetworkThread(Thread):
         timed_out_requests = set()
 
         for indirect_token, init in self._indirect_token_init_msgs.items():
-            if not expire_all and (current_time - init.indirect_request_time) < self.INDIRECT_REQUEST_TIMEOUT:
+            if (
+                not expire_all
+                and (current_time - init.indirect_request_time) < self.INDIRECT_REQUEST_TIMEOUT
+            ):
                 continue
 
             self._indirect_request_error(init)
@@ -651,7 +680,9 @@ class NetworkThread(Thread):
 
         if self._interface_address:
             if sock is not self._listen_socket:
-                NetworkInterfaces.bind_to_interface(sock, self._interface_name, self._interface_address)
+                NetworkInterfaces.bind_to_interface(
+                    sock, self._interface_name, self._interface_address
+                )
 
             return True
 
@@ -664,7 +695,6 @@ class NetworkThread(Thread):
 
         # Create a UDP socket
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as local_socket:
-
             # Send a broadcast packet on a local address (doesn't need to be reachable,
             # but MacOS requires port to be non-zero)
             local_socket.connect_ex(("10.255.255.255", 1))
@@ -698,13 +728,22 @@ class NetworkThread(Thread):
 
         except Exception:
             from traceback import format_exc
+
             log.add("Unable to pack message type %s: %s", (msg.__class__, format_exc()))
 
         return None
 
     @staticmethod
-    def _unpack_network_message(msg_class, msg_content, msg_size, conn_type, sock=None, addr=None, username=None,
-                                allowed_responses=None):
+    def _unpack_network_message(
+        msg_class,
+        msg_content,
+        msg_size,
+        conn_type,
+        sock=None,
+        addr=None,
+        username=None,
+        allowed_responses=None,
+    ):
 
         msg = None
 
@@ -727,8 +766,10 @@ class NetworkThread(Thread):
             return msg
 
         except Exception as error:
-            log.add_debug("Unable to parse %s message type %s, size %s, contents %s. Error: %s",
-                          (conn_type, msg_class, msg_size, msg_content, error))
+            log.add_debug(
+                "Unable to parse %s message type %s, size %s, contents %s. Error: %s",
+                (conn_type, msg_class, msg_size, msg_content, error),
+            )
 
         finally:
             if msg is not None:
@@ -756,7 +797,7 @@ class NetworkThread(Thread):
             len(msg.distrib_message),
             conn_type="distrib",
             sock=sock,
-            username=username
+            username=username,
         )
 
         if unpacked_msg.identifier != "1":
@@ -808,7 +849,11 @@ class NetworkThread(Thread):
         if init_key in self._username_init_msgs:
             init = self._username_init_msgs[init_key]
 
-        if init is None and conn_type != ConnectionType.FILE and username in self._pending_init_msgs:
+        if (
+            init is None
+            and conn_type != ConnectionType.FILE
+            and username in self._pending_init_msgs
+        ):
             # Check if we have a pending PeerInit message (currently requesting user IP address)
             for pending_init in self._pending_init_msgs[username]:
                 if pending_init.conn_type == conn_type:
@@ -816,8 +861,10 @@ class NetworkThread(Thread):
                     break
 
         if init is not None:
-            log.add_conn("Sending message of type %s to user %s on existing connection",
-                         (msg.__class__, username))
+            log.add_conn(
+                "Sending message of type %s to user %s on existing connection",
+                (msg.__class__, username),
+            )
 
             init.outgoing_msgs.append(msg)
 
@@ -826,8 +873,9 @@ class NetworkThread(Thread):
                 self._process_conn_messages(init)
 
         else:
-            log.add_conn("Sending message of type %s to user %s on new connection",
-                         (msg.__class__, username))
+            log.add_conn(
+                "Sending message of type %s to user %s on new connection", (msg.__class__, username)
+            )
 
             # This is a new peer, initiate a connection
             self._initiate_connection_to_peer(username, conn_type, msg)
@@ -853,8 +901,10 @@ class NetworkThread(Thread):
                     # Ask the server for a new address.
                     addr = None
 
-                elif (username != self._login_username
-                        and (time.monotonic() - user_address.last_update) > self.USER_ADDRESS_TTL):
+                elif (
+                    username != self._login_username
+                    and (time.monotonic() - user_address.last_update) > self.USER_ADDRESS_TTL
+                ):
                     # Certain clients may prefer sending a listening port update to the server without
                     # reconnecting. Make sure we request the user's port again every now and then.
                     log.add_conn("User %s's address expired, requesting new one", username)
@@ -877,8 +927,11 @@ class NetworkThread(Thread):
         conn_type = init.conn_type
 
         if not self._add_init_message(init):
-            log.add_conn("Direct connection of type %s to user %s (%s) requested, "
-                         "but existing connection already exists", (conn_type, username, addr))
+            log.add_conn(
+                "Direct connection of type %s to user %s (%s) requested, "
+                "but existing connection already exists",
+                (conn_type, username, addr),
+            )
             return
 
         self._init_peer_connection(addr, init, pierce_token=pierce_token)
@@ -889,11 +942,8 @@ class NetworkThread(Thread):
             server_address, port = conn.addr
 
             log.add(
-                _("Cannot connect to server %(host)s:%(port)s: %(error)s"), {
-                    "host": server_address,
-                    "port": port,
-                    "error": error
-                }
+                _("Cannot connect to server %(host)s:%(port)s: %(error)s"),
+                {"host": server_address, "port": port, "error": error},
             )
             self._set_server_timer()
             return
@@ -903,13 +953,17 @@ class NetworkThread(Thread):
         pierce_token = conn.pierce_token
 
         if pierce_token is not None:
-            log.add_conn("Cannot respond to indirect connection request of type %s from user %s, "
-                         "token %s: %s", (conn_type, username, pierce_token, error))
+            log.add_conn(
+                "Cannot respond to indirect connection request of type %s from user %s, "
+                "token %s: %s",
+                (conn_type, username, pierce_token, error),
+            )
             self._send_message_to_server(CantConnectToPeer(pierce_token, username))
             return
 
-        log.add_conn("Direct connection of type %s to user %s failed: %s",
-                     (conn_type, username, error))
+        log.add_conn(
+            "Direct connection of type %s to user %s failed: %s", (conn_type, username, error)
+        )
 
     def _connect_to_peer_indirect(self, init):
         """Send a message to the server to ask the peer to connect to us
@@ -924,7 +978,10 @@ class NetworkThread(Thread):
         self._indirect_token_init_msgs[init.indirect_token] = init
         self._send_message_to_server(ConnectToPeer(init.indirect_token, username, conn_type))
 
-        log.add_conn("Requesting indirect connection to user %s with token %s", (username, init.indirect_token))
+        log.add_conn(
+            "Requesting indirect connection to user %s with token %s",
+            (username, init.indirect_token),
+        )
 
     def _establish_outgoing_peer_connection(self, conn):
 
@@ -935,12 +992,17 @@ class NetworkThread(Thread):
         username = init.target_user
         conn_type = init.conn_type
 
-        log.add_conn("Established outgoing connection of type %s with user %s. List of "
-                     "outgoing messages: %s", (conn_type, username, init.outgoing_msgs))
+        log.add_conn(
+            "Established outgoing connection of type %s with user %s. List of "
+            "outgoing messages: %s",
+            (conn_type, username, init.outgoing_msgs),
+        )
 
         if pierce_token is not None:
-            log.add_conn("Responding to indirect connection request of type %s from "
-                         "user %s, token %s", (conn_type, username, pierce_token))
+            log.add_conn(
+                "Responding to indirect connection request of type %s from user %s, token %s",
+                (conn_type, username, pierce_token),
+            )
             self._process_outgoing_messages([PierceFireWall(sock, pierce_token)])
             self._accept_child_peer_connection(conn)
         else:
@@ -962,7 +1024,9 @@ class NetworkThread(Thread):
         if prev_init is None or prev_init.sock is None:
             return
 
-        log.add_conn("Discarding existing connection of type %s to user %s", (init.conn_type, username))
+        log.add_conn(
+            "Discarding existing connection of type %s to user %s", (init.conn_type, username)
+        )
 
         init.outgoing_msgs = prev_init.outgoing_msgs
         prev_init.outgoing_msgs = []
@@ -1025,9 +1089,11 @@ class NetworkThread(Thread):
         conn_type = init.conn_type
         username = init.target_user
         addr = conn.addr
-        is_connection_replaced = (init.sock is not sock)
+        is_connection_replaced = init.sock is not sock
 
-        log.add_conn("Removed connection of type %s to user %s, address %s", (conn_type, username, addr))
+        log.add_conn(
+            "Removed connection of type %s to user %s, address %s", (conn_type, username, addr)
+        )
 
         if not is_connection_replaced:
             init.sock = None
@@ -1052,8 +1118,11 @@ class NetworkThread(Thread):
             if self._should_process_queue:
                 timed_out = (time.monotonic() - conn.last_active) > self.CONNECTION_MAX_IDLE
                 events.emit_main_thread(
-                    "file-connection-closed", username=username, token=file_init.token,
-                    sock=sock, timed_out=timed_out
+                    "file-connection-closed",
+                    username=username,
+                    token=file_init.token,
+                    sock=sock,
+                    timed_out=timed_out,
                 )
 
         if conn in self._file_download_msgs:
@@ -1079,24 +1148,33 @@ class NetworkThread(Thread):
         if init_key not in self._username_init_msgs:
             return
 
-        log.add_conn("Removing peer init message of type %s for user %s, address %s",
-                     (conn_type, username, addr))
+        log.add_conn(
+            "Removing peer init message of type %s for user %s, address %s",
+            (conn_type, username, addr),
+        )
 
         if is_connection_replaced or init is not self._username_init_msgs[init_key]:
             # Don't remove init message if connection has been superseded
-            log.add_conn("Cannot remove peer init message, since the connection has been superseded")
+            log.add_conn(
+                "Cannot remove peer init message, since the connection has been superseded"
+            )
             return
 
         if init.indirect_token in self._indirect_token_init_msgs:
             # Indirect connection attempt in progress, remove init message later on timeout
-            log.add_conn("Cannot remove peer init message, since an indirect connection attempt "
-                         "is still in progress")
+            log.add_conn(
+                "Cannot remove peer init message, since an indirect connection attempt "
+                "is still in progress"
+            )
             return
 
         event_name = "peer-connection-closed" if conn.is_established else "peer-connection-error"
         events.emit_main_thread(
-            event_name, username=username, conn_type=conn_type, msgs=init.outgoing_msgs[:],
-            is_offline=(self._server_conn is None)
+            event_name,
+            username=username,
+            conn_type=conn_type,
+            msgs=init.outgoing_msgs[:],
+            is_offline=(self._server_conn is None),
         )
 
         del self._username_init_msgs[init_key]
@@ -1110,7 +1188,7 @@ class NetworkThread(Thread):
             # Connection limit reached, close connection if inactive
             return True
 
-        time_diff = (current_time - conn.last_active)
+        time_diff = current_time - conn.last_active
 
         if not conn.has_post_init_activity and time_diff > self.CONNECTION_MAX_IDLE_GHOST:
             # "Ghost" connections can appear when an indirect connection is established,
@@ -1145,8 +1223,10 @@ class NetworkThread(Thread):
 
                 events.emit_main_thread(
                     "file-download-progress",
-                    username=conn.init.target_user, token=file_download.token,
-                    bytes_left=file_download.leftbytes, speed=file_download.speed
+                    username=conn.init.target_user,
+                    token=file_download.token,
+                    bytes_left=file_download.leftbytes,
+                    speed=file_download.speed,
                 )
                 file_download.speed = 0
 
@@ -1155,9 +1235,11 @@ class NetworkThread(Thread):
 
                 events.emit_main_thread(
                     "file-upload-progress",
-                    username=conn.init.target_user, token=file_upload.token,
-                    offset=file_upload.offset, bytes_sent=file_upload.sentbytes,
-                    speed=file_upload.speed
+                    username=conn.init.target_user,
+                    token=file_upload.token,
+                    offset=file_upload.offset,
+                    bytes_sent=file_upload.sentbytes,
+                    speed=file_upload.speed,
                 )
                 file_upload.speed = 0
 
@@ -1197,8 +1279,10 @@ class NetworkThread(Thread):
             self._server_timeout_value *= 2
 
         self._server_timeout_time = time.monotonic() + self._server_timeout_value
-        log.add(_("Reconnecting to server in %(duration)s"),
-                {"duration": human_duration_approx(self._server_timeout_value)})
+        log.add(
+            _("Reconnecting to server in %(duration)s"),
+            {"duration": human_duration_approx(self._server_timeout_value)},
+        )
 
     @staticmethod
     def _set_server_socket_keepalive(sock, idle=10, interval=2):
@@ -1212,14 +1296,13 @@ class NetworkThread(Thread):
         """
 
         count = 10
-        timeout_seconds = (idle + (interval * count))
+        timeout_seconds = idle + (interval * count)
 
         if hasattr(socket, "SO_KEEPALIVE"):
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)  # pylint: disable=no-member
 
         if hasattr(socket, "TCP_KEEPINTVL"):
-            sock.setsockopt(socket.IPPROTO_TCP,
-                            socket.TCP_KEEPINTVL, interval)  # pylint: disable=no-member
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, interval)  # pylint: disable=no-member
 
         if hasattr(socket, "TCP_KEEPCNT"):
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, count)  # pylint: disable=no-member
@@ -1239,11 +1322,7 @@ class NetworkThread(Thread):
 
             sock.ioctl(
                 socket.SIO_KEEPALIVE_VALS,  # pylint: disable=no-member
-                (
-                    1,
-                    idle * 1000,
-                    interval * 1000
-                )
+                (1, idle * 1000, interval * 1000),
             )
 
         if hasattr(socket, "TCP_USER_TIMEOUT"):
@@ -1256,8 +1335,8 @@ class NetworkThread(Thread):
             return
 
         self._interface_name = msg.interface_name
-        self._interface_address = (
-            msg.interface_address or NetworkInterfaces.get_interface_address(self._interface_name)
+        self._interface_address = msg.interface_address or NetworkInterfaces.get_interface_address(
+            self._interface_name
         )
         self._listen_port = msg.listen_port
 
@@ -1281,9 +1360,7 @@ class NetworkThread(Thread):
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         io_events = selectors.EVENT_READ | selectors.EVENT_WRITE
-        conn = ServerConnection(
-            sock=sock, addr=msg.addr, io_events=io_events, login=msg.login
-        )
+        conn = ServerConnection(sock=sock, addr=msg.addr, io_events=io_events, login=msg.login)
 
         sock.setblocking(False)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -1312,10 +1389,8 @@ class NetworkThread(Thread):
         server_hostname, server_port = conn.addr
 
         log.add(
-            _("Connected to server %(host)s:%(port)s, logging in…"), {
-                "host": server_hostname,
-                "port": server_port
-            }
+            _("Connected to server %(host)s:%(port)s, logging in…"),
+            {"host": server_hostname, "port": server_port},
         )
 
         login, password = conn.login
@@ -1328,18 +1403,18 @@ class NetworkThread(Thread):
 
         self._send_message_to_server(
             Login(
-                login, password,
+                login,
+                password,
                 # Soulseek client major version
                 # NS and SoulseekQt use 157, Soulseek.NET and slskd use 170
                 # We use our reserved major version number for Nicotine+
                 160,
-
                 # Soulseek client minor version
                 # 17 stands for 157 ns 13c, 19 for 157 ns 13e
                 # SoulseekQt seems to go higher than this
                 # Nicotine+ increments the number for new network capabilities
                 # 1 was >=2.2.1, 2 was >=3.3.0, 3 since >=3.4.0
-                3
+                3,
             )
         )
 
@@ -1352,12 +1427,7 @@ class NetworkThread(Thread):
     def _process_server_message(self, msg_type, msg_size, msg_content):
 
         msg_class = SERVER_MESSAGE_CLASSES[msg_type]
-        msg = self._unpack_network_message(
-            msg_class,
-            msg_content,
-            msg_size,
-            conn_type="server"
-        )
+        msg = self._unpack_network_message(msg_class, msg_content, msg_size, conn_type="server")
 
         if msg is None:
             # Ignore unknown message and keep connection open
@@ -1381,7 +1451,9 @@ class NetworkThread(Thread):
                 if len(self._child_peers) < self._max_distrib_children:
                     self._send_message_to_server(AcceptChildren(True))
 
-                log.add_conn("Server is our parent, ready to distribute search requests as a branch root")
+                log.add_conn(
+                    "Server is our parent, ready to distribute search requests as a branch root"
+                )
 
             self._send_message_to_child_peers(unpacked_msg, msg.distrib_message)
             msg = unpacked_msg
@@ -1413,8 +1485,11 @@ class NetworkThread(Thread):
             conn_type = msg.conn_type
             pierce_token = msg.token
 
-            log.add_conn("Received indirect connection request of type %s from user %s, "
-                         "token %s, address %s", (conn_type, username, pierce_token, addr))
+            log.add_conn(
+                "Received indirect connection request of type %s from user %s, "
+                "token %s, address %s",
+                (conn_type, username, pierce_token, addr),
+            )
 
             if conn_type in self.ALLOWED_PEER_CONN_TYPES:
                 init = PeerInit(target_user=username, conn_type=conn_type)
@@ -1442,15 +1517,19 @@ class NetworkThread(Thread):
                 log.add_conn("Server reported port 0 for user %s", username)
 
             addr = (msg.ip_address, msg.port)
-            user_offline = (msg.ip_address == "0.0.0.0")
+            user_offline = msg.ip_address == "0.0.0.0"
 
             for init in pending_init_msgs:
                 # We now have the IP address for a user we previously didn't know,
                 # attempt a connection with the peer/user
                 if user_offline:
                     events.emit_main_thread(
-                        "peer-connection-error", username=username, conn_type=init.conn_type,
-                        msgs=init.outgoing_msgs[:], is_offline=True)
+                        "peer-connection-error",
+                        username=username,
+                        conn_type=init.conn_type,
+                        msgs=init.outgoing_msgs[:],
+                        is_offline=True,
+                    )
                 else:
                     self._connect_to_peer(username, addr, init)
 
@@ -1465,7 +1544,9 @@ class NetworkThread(Thread):
             if msg.user == self._login_username:
                 if msg.avgspeed is not None:
                     self._upload_speed = msg.avgspeed
-                    log.add_conn("Server reported our upload speed as %s", human_speed(msg.avgspeed))
+                    log.add_conn(
+                        "Server reported our upload speed as %s", human_speed(msg.avgspeed)
+                    )
                     self._update_maximum_distributed_children()
 
             elif msg_class is WatchUser and not msg.userexists:
@@ -1488,8 +1569,9 @@ class NetworkThread(Thread):
                 for username, parent_candidate in self._potential_parents.items():
                     log.add_conn("Attempting parent connection to user %s", username)
                     self._initiate_connection_to_peer(
-                        username, ConnectionType.DISTRIBUTED,
-                        in_address=(parent_candidate.ip_address, parent_candidate.port)
+                        username,
+                        ConnectionType.DISTRIBUTED,
+                        in_address=(parent_candidate.ip_address, parent_candidate.port),
                     )
 
         elif msg_class is ParentMinSpeed:
@@ -1529,8 +1611,10 @@ class NetworkThread(Thread):
             msg_size, msg_type = DOUBLE_UINT32_UNPACK(in_buffer, idx)
 
             if msg_size > self.MAX_INCOMING_MESSAGE_SIZE_448M:
-                log.add_conn("Received message larger than maximum size %s from server. "
-                             "Closing connection.", self.MAX_INCOMING_MESSAGE_SIZE_448M)
+                log.add_conn(
+                    "Received message larger than maximum size %s from server. Closing connection.",
+                    self.MAX_INCOMING_MESSAGE_SIZE_448M,
+                )
                 self._manual_server_disconnect = True
                 self._close_connection(conn)
                 return
@@ -1544,15 +1628,19 @@ class NetworkThread(Thread):
             # Unpack server messages
             if msg_type in SERVER_MESSAGE_CLASSES:
                 if not self._process_server_message(
-                    msg_type, msg_size, memoryview(in_buffer)[idx + msg_content_offset:idx + msg_size_total]
+                    msg_type,
+                    msg_size,
+                    memoryview(in_buffer)[idx + msg_content_offset : idx + msg_size_total],
                 ):
                     self._manual_server_disconnect = True
                     self._close_connection(conn)
                     return
             else:
-                msg_content = in_buffer[idx + msg_content_offset:idx + min(50, msg_size_total)]
-                log.add_debug("Server message type %s size %s contents %s unknown",
-                              (msg_type, msg_size, msg_content))
+                msg_content = in_buffer[idx + msg_content_offset : idx + min(50, msg_size_total)]
+                log.add_debug(
+                    "Server message type %s size %s contents %s unknown",
+                    (msg_type, msg_size, msg_content),
+                )
 
             idx += msg_size_total
             buffer_len -= msg_size_total
@@ -1631,11 +1719,7 @@ class NetworkThread(Thread):
 
         ip_address, port = self._server_address
 
-        log.add(
-            _("Disconnected from server %(host)s:%(port)s"), {
-                "host": ip_address,
-                "port": port
-            })
+        log.add(_("Disconnected from server %(host)s:%(port)s"), {"host": ip_address, "port": port})
 
         if self._server_relogged:
             log.add(_("Someone logged in to your Soulseek account elsewhere"))
@@ -1648,8 +1732,7 @@ class NetworkThread(Thread):
         self._login_username = None
 
         events.emit_main_thread(
-            "server-disconnect",
-            ServerDisconnect(manual_disconnect=self._manual_server_disconnect)
+            "server-disconnect", ServerDisconnect(manual_disconnect=self._manual_server_disconnect)
         )
 
     def _send_message_to_server(self, msg):
@@ -1661,11 +1744,7 @@ class NetworkThread(Thread):
 
         msg_class = PEER_INIT_MESSAGE_CLASSES[msg_type]
         msg = self._unpack_network_message(
-            msg_class,
-            msg_content,
-            msg_size,
-            conn_type="peer init",
-            sock=conn.sock
+            msg_class, msg_content, msg_size, conn_type="peer init", sock=conn.sock
         )
         init = None
 
@@ -1674,14 +1753,21 @@ class NetworkThread(Thread):
 
         if msg_class is PierceFireWall:
             pierce_token = msg.token
-            log.add_conn("Received indirect connection response (PierceFireWall) with token "
-                         "%s, address %s", (pierce_token, conn.addr))
+            log.add_conn(
+                "Received indirect connection response (PierceFireWall) with token %s, address %s",
+                (pierce_token, conn.addr),
+            )
 
-            log.add_conn("Number of stored peer init message tokens: %s", len(self._indirect_token_init_msgs))
+            log.add_conn(
+                "Number of stored peer init message tokens: %s", len(self._indirect_token_init_msgs)
+            )
 
             if pierce_token not in self._indirect_token_init_msgs:
-                log.add_conn("Indirect connection attempt with token %s previously expired, "
-                             "closing connection", pierce_token)
+                log.add_conn(
+                    "Indirect connection attempt with token %s previously expired, "
+                    "closing connection",
+                    pierce_token,
+                )
                 return None
 
             init = self._indirect_token_init_msgs.pop(pierce_token)
@@ -1690,18 +1776,24 @@ class NetworkThread(Thread):
                 previous_sock is not None and not self._conns[previous_sock].is_established
             )
 
-            log.add_conn("Indirect connection to user %s with token %s established",
-                         (init.target_user, pierce_token))
+            log.add_conn(
+                "Indirect connection to user %s with token %s established",
+                (init.target_user, pierce_token),
+            )
 
             self._set_tcp_buffer_size(conn.sock, init.conn_type)
 
             if previous_sock is None or is_direct_conn_in_progress:
                 init.sock = conn.sock
-                log.add_conn("Using as primary connection, since no direct connection is established")
+                log.add_conn(
+                    "Using as primary connection, since no direct connection is established"
+                )
             else:
                 # We already have a direct connection, but some clients may send a message over
                 # the indirect connection. Keep it open.
-                log.add_conn("Direct connection was already established, keeping it as primary connection")
+                log.add_conn(
+                    "Direct connection was already established, keeping it as primary connection"
+                )
 
             if is_direct_conn_in_progress:
                 log.add_conn("Stopping direct connection attempt to user %s", init.target_user)
@@ -1712,19 +1804,30 @@ class NetworkThread(Thread):
             conn_type = msg.conn_type
             addr = conn.addr
 
-            if (not 0 < msg.target_username_size <= self.MAX_ACCEPTED_USERNAME_SIZE
-                    or username == self.SERVER_USERNAME or not username.isprintable()):
-                log.add_conn("Rejected incoming direct connection from address %s "
-                             "due to invalid username: %s", (addr, repr(username)))
+            if (
+                not 0 < msg.target_username_size <= self.MAX_ACCEPTED_USERNAME_SIZE
+                or username == self.SERVER_USERNAME
+                or not username.isprintable()
+            ):
+                log.add_conn(
+                    "Rejected incoming direct connection from address %s "
+                    "due to invalid username: %s",
+                    (addr, repr(username)),
+                )
                 return None
 
             if conn_type not in self.ALLOWED_PEER_CONN_TYPES:
-                log.add_conn("Rejected incoming direct connection from address %s due to "
-                             "unknown connection type: %s", (addr, repr(conn_type)))
+                log.add_conn(
+                    "Rejected incoming direct connection from address %s due to "
+                    "unknown connection type: %s",
+                    (addr, repr(conn_type)),
+                )
                 return None
 
-            log.add_conn("Received incoming direct connection of type %s from user "
-                         "%s, address %s", (conn_type, username, addr))
+            log.add_conn(
+                "Received incoming direct connection of type %s from user %s, address %s",
+                (conn_type, username, addr),
+            )
 
             self._set_tcp_buffer_size(conn.sock, conn_type)
 
@@ -1745,11 +1848,14 @@ class NetworkThread(Thread):
 
         # Peer init messages are 5 bytes or greater in length
         while buffer_len >= msg_content_offset and init is None:
-            msg_size, = UINT32_UNPACK(in_buffer, idx)
+            (msg_size,) = UINT32_UNPACK(in_buffer, idx)
 
             if msg_size > self.MAX_INCOMING_MESSAGE_SIZE_16K:
-                log.add_conn("Received message larger than maximum size %s from peer %s. "
-                             "Closing connection.", (self.MAX_INCOMING_MESSAGE_SIZE_16K, conn.addr))
+                log.add_conn(
+                    "Received message larger than maximum size %s from peer %s. "
+                    "Closing connection.",
+                    (self.MAX_INCOMING_MESSAGE_SIZE_16K, conn.addr),
+                )
                 break
 
             msg_size_total = msg_size + 4
@@ -1764,11 +1870,17 @@ class NetworkThread(Thread):
 
             if msg_type in PEER_INIT_MESSAGE_CLASSES:
                 init = self._process_peer_init_message(
-                    conn, msg_type, msg_size, memoryview(in_buffer)[idx + msg_content_offset:idx + msg_size_total])
+                    conn,
+                    msg_type,
+                    msg_size,
+                    memoryview(in_buffer)[idx + msg_content_offset : idx + msg_size_total],
+                )
             else:
-                msg_content = in_buffer[idx + msg_content_offset:idx + min(50, msg_size_total)]
-                log.add_debug("Peer init message type %s size %s contents %s unknown",
-                              (msg_type, msg_size, msg_content))
+                msg_content = in_buffer[idx + msg_content_offset : idx + min(50, msg_size_total)]
+                log.add_debug(
+                    "Peer init message type %s size %s contents %s unknown",
+                    (msg_type, msg_size, msg_content),
+                )
 
             if init is None:
                 break
@@ -1868,12 +1980,17 @@ class NetworkThread(Thread):
             self._connect_to_peer_indirect(init)
 
         if port <= 0 or port > 65535:
-            log.add_conn("Skipping direct connection attempt of type %s to user %s "
-                         "due to invalid address %s", (init.conn_type, init.target_user, addr))
+            log.add_conn(
+                "Skipping direct connection attempt of type %s to user %s "
+                "due to invalid address %s",
+                (init.conn_type, init.target_user, addr),
+            )
             return
 
-        log.add_conn("Attempting direct connection of type %s to user %s, address %s",
-                     (init.conn_type, init.target_user, addr))
+        log.add_conn(
+            "Attempting direct connection of type %s to user %s, address %s",
+            (init.conn_type, init.target_user, addr),
+        )
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         io_events = selectors.EVENT_READ | selectors.EVENT_WRITE
@@ -1918,7 +2035,11 @@ class NetworkThread(Thread):
             if msg_type in PEER_MESSAGE_CLASSES:
                 msg_class = PEER_MESSAGE_CLASSES[msg_type]
 
-            if msg_class is None or msg_class is FileSearchResponse or msg_class is FolderContentsResponse:
+            if (
+                msg_class is None
+                or msg_class is FileSearchResponse
+                or msg_class is FolderContentsResponse
+            ):
                 # Larger limit for unknown messages, since we don't want to close the connection
                 # if larger messages are added in the future.
                 max_msg_size = self.MAX_INCOMING_MESSAGE_SIZE_16M
@@ -1934,19 +2055,32 @@ class NetworkThread(Thread):
                     return
 
             if msg_size > max_msg_size:
-                log.add_conn("Received message larger than maximum size %s from user %s. "
-                             "Closing connection.", (max_msg_size, conn.init.target_user))
+                log.add_conn(
+                    "Received message larger than maximum size %s from user %s. "
+                    "Closing connection.",
+                    (max_msg_size, conn.init.target_user),
+                )
                 self._close_connection(conn)
                 return
 
             # Send progress to the main thread
             if msg_class is SharedFileListResponse:
                 events.emit_main_thread(
-                    "shared-file-list-progress", conn.init.target_user, conn.sock, buffer_len, msg_size_total)
+                    "shared-file-list-progress",
+                    conn.init.target_user,
+                    conn.sock,
+                    buffer_len,
+                    msg_size_total,
+                )
 
             elif msg_class is UserInfoResponse:
                 events.emit_main_thread(
-                    "user-info-progress", conn.init.target_user, conn.sock, buffer_len, msg_size_total)
+                    "user-info-progress",
+                    conn.init.target_user,
+                    conn.sock,
+                    buffer_len,
+                    msg_size_total,
+                )
 
             if msg_size_total > buffer_len:
                 # Buffer is being filled
@@ -1956,13 +2090,13 @@ class NetworkThread(Thread):
             if msg_class:
                 msg = self._unpack_network_message(
                     msg_class,
-                    memoryview(in_buffer)[idx + msg_content_offset:idx + msg_size_total],
+                    memoryview(in_buffer)[idx + msg_content_offset : idx + msg_size_total],
                     msg_size,
                     conn_type="peer",
                     sock=conn.sock,
                     addr=conn.addr,
                     username=conn.init.target_user,
-                    allowed_responses=self._allowed_message_responses.get(msg_class, set())
+                    allowed_responses=self._allowed_message_responses.get(msg_class, set()),
                 )
 
                 if msg_class is FileSearchResponse:
@@ -1970,9 +2104,11 @@ class NetworkThread(Thread):
 
                 self._emit_network_message_event(msg)
             else:
-                msg_content = in_buffer[idx + msg_content_offset:idx + min(50, msg_size_total)]
-                log.add_debug("Peer message type %s size %s contents %s unknown, from user: %s, address %s",
-                              (msg_type, msg_size, msg_content, conn.init.target_user, conn.addr))
+                msg_content = in_buffer[idx + msg_content_offset : idx + min(50, msg_size_total)]
+                log.add_debug(
+                    "Peer message type %s size %s contents %s unknown, from user: %s, address %s",
+                    (msg_type, msg_size, msg_content, conn.init.target_user, conn.addr),
+                )
 
             idx += msg_size_total
             buffer_len -= msg_size_total
@@ -2050,7 +2186,7 @@ class NetworkThread(Thread):
             msg_size,
             conn_type="file",
             sock=conn.sock,
-            username=conn.init.target_user
+            username=conn.init.target_user,
         )
 
         if msg is not None and msg.token is not None:
@@ -2075,7 +2211,7 @@ class NetworkThread(Thread):
             msg_size,
             conn_type="file",
             sock=conn.sock,
-            username=conn.init.target_user
+            username=conn.init.target_user,
         )
 
         if msg is None or msg.offset is None:
@@ -2085,8 +2221,10 @@ class NetworkThread(Thread):
 
         events.emit_main_thread(
             "file-upload-progress",
-            username=conn.init.target_user, token=file_upload.token,
-            offset=file_upload.offset, bytes_sent=file_upload.sentbytes
+            username=conn.init.target_user,
+            token=file_upload.token,
+            offset=file_upload.offset,
+            bytes_sent=file_upload.sentbytes,
         )
 
         try:
@@ -2096,7 +2234,9 @@ class NetworkThread(Thread):
         except (OSError, ValueError) as error:
             events.emit_main_thread(
                 "upload-file-error",
-                username=conn.init.target_user, token=file_upload.token, error=error
+                username=conn.init.target_user,
+                token=file_upload.token,
+                error=error,
             )
             self._close_connection(conn)
             return None
@@ -2128,7 +2268,9 @@ class NetworkThread(Thread):
         except (OSError, ValueError) as error:
             events.emit_main_thread(
                 "download-file-error",
-                username=conn.init.target_user, token=file_download.token, error=error
+                username=conn.init.target_user,
+                token=file_download.token,
+                error=error,
             )
             return False  # Close the connection
 
@@ -2136,8 +2278,9 @@ class NetworkThread(Thread):
         if file_download.leftbytes <= 0:
             events.emit_main_thread(
                 "file-download-progress",
-                username=conn.init.target_user, token=file_download.token,
-                bytes_left=file_download.leftbytes
+                username=conn.init.target_user,
+                token=file_download.token,
+                bytes_left=file_download.leftbytes,
             )
             return False  # Close the connection
 
@@ -2164,12 +2307,16 @@ class NetworkThread(Thread):
                 )
                 if num_bytes_to_read > 0:
                     out_buffer += file_upload.file.read(num_bytes_to_read)
-                    self._modify_connection_events(conn, selectors.EVENT_READ | selectors.EVENT_WRITE)
+                    self._modify_connection_events(
+                        conn, selectors.EVENT_READ | selectors.EVENT_WRITE
+                    )
 
         except (OSError, ValueError) as error:
             events.emit_main_thread(
                 "upload-file-error",
-                username=conn.init.target_user, token=file_upload.token, error=error
+                username=conn.init.target_user,
+                token=file_upload.token,
+                error=error,
             )
             return False  # Close the connection
 
@@ -2180,8 +2327,10 @@ class NetworkThread(Thread):
         if file_upload.offset + file_upload.sentbytes == size:
             events.emit_main_thread(
                 "file-upload-progress",
-                username=conn.init.target_user, token=file_upload.token,
-                offset=file_upload.offset, bytes_sent=file_upload.sentbytes
+                username=conn.init.target_user,
+                token=file_upload.token,
+                offset=file_upload.offset,
+                bytes_sent=file_upload.sentbytes,
             )
         return True
 
@@ -2248,19 +2397,28 @@ class NetworkThread(Thread):
         if self._parent is None and not self._is_server_parent:
             # We have no parent user and the server hasn't sent search requests, no point
             # in accepting child peers
-            log.add_conn("Rejecting distributed child peer connection from user %s, since we have no parent", username)
+            log.add_conn(
+                "Rejecting distributed child peer connection from user %s, since we have no parent",
+                username,
+            )
             self._close_connection(conn)
             return
 
         if username in self._child_peers:
-            log.add_conn("Rejecting distributed child peer connection from user %s, since an existing connection "
-                         "already exists", username)
+            log.add_conn(
+                "Rejecting distributed child peer connection from user %s, since an existing connection "
+                "already exists",
+                username,
+            )
             self._close_connection(conn)
             return
 
         if len(self._child_peers) >= self._max_distrib_children:
-            log.add_conn("Rejecting distributed child peer connection from user %s, since child peer limit "
-                         "of %s was reached", (username, self._max_distrib_children))
+            log.add_conn(
+                "Rejecting distributed child peer connection from user %s, since child peer limit "
+                "of %s was reached",
+                (username, self._max_distrib_children),
+            )
             self._close_connection(conn)
             return
 
@@ -2268,12 +2426,17 @@ class NetworkThread(Thread):
         self._send_message_to_peer(username, DistribBranchLevel(self._branch_level))
         self._send_message_to_peer(username, DistribBranchRoot(self._branch_root))
 
-        log.add_conn("Adopting user %s as distributed child peer. Number of current child peers: %s",
-                     (username, len(self._child_peers)))
+        log.add_conn(
+            "Adopting user %s as distributed child peer. Number of current child peers: %s",
+            (username, len(self._child_peers)),
+        )
 
         if len(self._child_peers) >= self._max_distrib_children:
-            log.add_conn("Maximum number of distributed child peers reached (%s), "
-                         "no longer accepting new connections", self._max_distrib_children)
+            log.add_conn(
+                "Maximum number of distributed child peers reached (%s), "
+                "no longer accepting new connections",
+                self._max_distrib_children,
+            )
             self._send_message_to_server(AcceptChildren(False))
 
     def _remove_child_peer_connection(self, username):
@@ -2306,8 +2469,11 @@ class NetworkThread(Thread):
         if conn is self._parent.conn:
             return ParentStatus.ACCEPTED
 
-        log.add_conn("Received a distributed message %s from user %s, who is not our parent. "
-                     "Closing connection.", (msg_class, conn.init.target_user))
+        log.add_conn(
+            "Received a distributed message %s from user %s, who is not our parent. "
+            "Closing connection.",
+            (msg_class, conn.init.target_user),
+        )
         return ParentStatus.REJECTED
 
     def _send_have_no_parent(self):
@@ -2372,7 +2538,7 @@ class NetworkThread(Thread):
 
         log.add_conn(
             "Received first search request from parent candidate %s, adopting them as our parent",
-            username
+            username,
         )
         log.add_conn("Our branch root is user %s", self._branch_root)
         log.add_conn("Our branch level is %s", self._branch_level)
@@ -2396,18 +2562,29 @@ class NetworkThread(Thread):
         prev_max_distrib_children = self._max_distrib_children
         num_child_peers = len(self._child_peers)
 
-        if self._upload_speed >= self._distrib_parent_min_speed and self._distrib_parent_speed_ratio > 0:
+        if (
+            self._upload_speed >= self._distrib_parent_min_speed
+            and self._distrib_parent_speed_ratio > 0
+        ):
             # Limit maximum distributed child peers to 10 for now due to socket limit concerns
-            self._max_distrib_children = min(self._upload_speed // self._distrib_parent_speed_ratio // 100, 10)
+            self._max_distrib_children = min(
+                self._upload_speed // self._distrib_parent_speed_ratio // 100, 10
+            )
         else:
             # Server does not allow us to accept distributed child peers
             self._max_distrib_children = 0
 
-        log.add_conn("Distributed child peer limit updated, maximum connections: %s", self._max_distrib_children)
+        log.add_conn(
+            "Distributed child peer limit updated, maximum connections: %s",
+            self._max_distrib_children,
+        )
 
         if self._max_distrib_children <= num_child_peers < prev_max_distrib_children:
-            log.add_conn("Our current number of distributed child peers (%s) reached the new limit, no longer "
-                         "accepting new connections", num_child_peers)
+            log.add_conn(
+                "Our current number of distributed child peers (%s) reached the new limit, no longer "
+                "accepting new connections",
+                num_child_peers,
+            )
             self._send_message_to_server(AcceptChildren(False))
 
     def _process_distrib_message(self, conn, msg_type, msg_size, msg_content):
@@ -2419,7 +2596,7 @@ class NetworkThread(Thread):
             msg_size,
             conn_type="distrib",
             sock=conn.sock,
-            username=conn.init.target_user
+            username=conn.init.target_user,
         )
 
         if msg is None:
@@ -2470,8 +2647,10 @@ class NetworkThread(Thread):
             if msg.level < 0:
                 # There are rare cases of parents sending a branch level value of -1,
                 # presumably buggy clients
-                log.add_conn("Received an invalid branch level value %s from user %s. "
-                             "Closing connection.", (msg.level, username))
+                log.add_conn(
+                    "Received an invalid branch level value %s from user %s. Closing connection.",
+                    (msg.level, username),
+                )
                 return False
 
             parent_status = self._verify_parent_status(conn, msg_class)
@@ -2482,8 +2661,10 @@ class NetworkThread(Thread):
                 self._send_message_to_server(BranchLevel(self._branch_level))
                 self._send_message_to_child_peers(DistribBranchLevel(self._branch_level))
 
-                log.add_conn("Received a branch level update from our parent. Our new branch level is %s",
-                             self._branch_level)
+                log.add_conn(
+                    "Received a branch level update from our parent. Our new branch level is %s",
+                    self._branch_level,
+                )
 
             elif parent_status == ParentStatus.WAITING and username in self._potential_parents:
                 parent_candidate = self._potential_parents[username]
@@ -2502,8 +2683,10 @@ class NetworkThread(Thread):
 
         elif msg_class is DistribBranchRoot:
             if not msg.root_username:
-                log.add_conn("Received an empty branch root value from user %s. "
-                             "Closing connection.", username)
+                log.add_conn(
+                    "Received an empty branch root value from user %s. Closing connection.",
+                    username,
+                )
                 return False
 
             parent_status = self._verify_parent_status(conn, msg_class)
@@ -2513,8 +2696,10 @@ class NetworkThread(Thread):
                 self._send_message_to_server(BranchRoot(self._branch_root))
                 self._send_message_to_child_peers(DistribBranchRoot(self._branch_root))
 
-                log.add_conn("Received a branch root update from our parent. Our new branch root is %s",
-                             self._branch_root)
+                log.add_conn(
+                    "Received a branch root update from our parent. Our new branch root is %s",
+                    self._branch_root,
+                )
 
             elif parent_status == ParentStatus.WAITING and username in self._potential_parents:
                 parent_candidate = self._potential_parents[username]
@@ -2541,11 +2726,14 @@ class NetworkThread(Thread):
 
         # Distributed messages are 5 bytes or greater in length
         while buffer_len >= msg_content_offset:
-            msg_size, = UINT32_UNPACK(in_buffer, idx)
+            (msg_size,) = UINT32_UNPACK(in_buffer, idx)
 
             if msg_size > self.MAX_INCOMING_MESSAGE_SIZE_16K:
-                log.add_conn("Received message larger than maximum size %s from user %s. "
-                             "Closing connection.", (self.MAX_INCOMING_MESSAGE_SIZE_16K, conn.init.target_user))
+                log.add_conn(
+                    "Received message larger than maximum size %s from user %s. "
+                    "Closing connection.",
+                    (self.MAX_INCOMING_MESSAGE_SIZE_16K, conn.init.target_user),
+                )
                 self._close_connection(conn)
                 break
 
@@ -2561,14 +2749,19 @@ class NetworkThread(Thread):
 
             if msg_type in DISTRIBUTED_MESSAGE_CLASSES:
                 if not self._process_distrib_message(
-                    conn, msg_type, msg_size, memoryview(in_buffer)[idx + msg_content_offset:idx + msg_size_total]
+                    conn,
+                    msg_type,
+                    msg_size,
+                    memoryview(in_buffer)[idx + msg_content_offset : idx + msg_size_total],
                 ):
                     self._close_connection(conn)
                     return
             else:
-                msg_content = in_buffer[idx + msg_content_offset:idx + min(50, msg_size_total)]
-                log.add_debug("Distrib message type %s size %s contents %s unknown",
-                              (msg_type, msg_size, msg_content))
+                msg_content = in_buffer[idx + msg_content_offset : idx + min(50, msg_size_total)]
+                log.add_debug(
+                    "Distrib message type %s size %s contents %s unknown",
+                    (msg_type, msg_size, msg_content),
+                )
 
             idx += msg_size_total
             buffer_len -= msg_size_total
@@ -2671,9 +2864,11 @@ class NetworkThread(Thread):
             # Unknown connection
             return
 
-        if (self._download_limit_split
-                and conn in self._conns_downloaded
-                and self._conns_downloaded[conn] >= self._download_limit_split):
+        if (
+            self._download_limit_split
+            and conn in self._conns_downloaded
+            and self._conns_downloaded[conn] >= self._download_limit_split
+        ):
             return
 
         conn_error = None
@@ -2684,8 +2879,10 @@ class NetworkThread(Thread):
                 return
 
         except OSError as error:
-            log.add_conn("Cannot read data from connection %s, closing connection. "
-                         "Error: %s", (conn.addr, error))
+            log.add_conn(
+                "Cannot read data from connection %s, closing connection. Error: %s",
+                (conn.addr, error),
+            )
             conn_error = error
 
         if not conn.is_established:
@@ -2715,9 +2912,11 @@ class NetworkThread(Thread):
                 # Connection was closed while being established
                 return
 
-        if (self._upload_limit_split
-                and conn in self._conns_uploaded
-                and self._conns_uploaded[conn] >= self._upload_limit_split):
+        if (
+            self._upload_limit_split
+            and conn in self._conns_uploaded
+            and self._conns_uploaded[conn] >= self._upload_limit_split
+        ):
             return
 
         try:
@@ -2725,8 +2924,10 @@ class NetworkThread(Thread):
                 return
 
         except (OSError, ValueError) as error:
-            log.add_conn("Cannot write data to connection %s, closing connection. Error: %s",
-                         (conn.addr, error))
+            log.add_conn(
+                "Cannot write data to connection %s, closing connection. Error: %s",
+                (conn.addr, error),
+            )
 
         self._close_connection(conn)
 
@@ -2776,8 +2977,11 @@ class NetworkThread(Thread):
             self._process_distrib_input(conn)
 
         if conn.sock is not None and init.sock is not conn.sock:
-            log.add_conn("Received message on secondary connection of type %s to user %s, "
-                         "promoting to primary connection", (init.conn_type, init.target_user))
+            log.add_conn(
+                "Received message on secondary connection of type %s to user %s, "
+                "promoting to primary connection",
+                (init.conn_type, init.target_user),
+            )
             init.sock = conn.sock
 
     def _process_outgoing_messages(self, msgs):
@@ -2831,8 +3035,10 @@ class NetworkThread(Thread):
             log.add_msg_contents(msg, is_outgoing=True)
 
             if sock is not None and sock not in self._conns:
-                log.add_conn("Cannot send the message over the closed connection: %s %s",
-                             (msg.__class__, msg))
+                log.add_conn(
+                    "Cannot send the message over the closed connection: %s %s",
+                    (msg.__class__, msg),
+                )
                 continue
 
             if process_func is None:
@@ -2849,11 +3055,11 @@ class NetworkThread(Thread):
 
         sock = conn.sock
         current_recv_size = conn.recv_size
-        is_file_download = (conn in self._file_download_msgs)
-        use_download_limit = (self._download_limit_split and is_file_download)
+        is_file_download = conn in self._file_download_msgs
+        use_download_limit = self._download_limit_split and is_file_download
 
         if use_download_limit:
-            download_limit = (self._download_limit_split - self._conns_downloaded[conn])
+            download_limit = self._download_limit_split - self._conns_downloaded[conn]
 
             if current_recv_size > download_limit:  # pylint: disable=consider-using-min-builtin
                 current_recv_size = download_limit
@@ -2889,10 +3095,10 @@ class NetworkThread(Thread):
 
         sock = conn.sock
         out_buffer = conn.out_buffer
-        is_file_upload = (conn in self._file_upload_msgs)
+        is_file_upload = conn in self._file_upload_msgs
 
         if is_file_upload and self._upload_limit_split:
-            limit = (self._upload_limit_split - self._conns_uploaded[conn])
+            limit = self._upload_limit_split - self._conns_uploaded[conn]
 
             if len(out_buffer) > limit:
                 num_bytes_sent = sock.send(memoryview(out_buffer)[:limit])
@@ -2930,7 +3136,7 @@ class NetworkThread(Thread):
                     "set-connection-stats",
                     total_conns=self._num_sockets,
                     download_bandwidth=self._total_download_bandwidth,
-                    upload_bandwidth=self._total_upload_bandwidth
+                    upload_bandwidth=self._total_upload_bandwidth,
                 )
 
                 self._conns_downloaded.clear()
@@ -2946,7 +3152,7 @@ class NetworkThread(Thread):
                     self._server_timeout_time = None
                     events.emit_main_thread(
                         "server-reconnect",
-                        ServerReconnect(manual_reconnect=self._manual_server_reconnect)
+                        ServerReconnect(manual_reconnect=self._manual_server_reconnect),
                     )
 
                 time.sleep(self.SLEEP_MAX_IDLE + self.SLEEP_MIN_IDLE)

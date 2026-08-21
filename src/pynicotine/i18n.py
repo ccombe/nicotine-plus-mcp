@@ -32,7 +32,7 @@ LANGUAGES: tuple[tuple[str, str], ...] = (
     ("ta", "தமிழ்"),
     ("tr", "Türkçe"),
     ("uk", "Українська"),
-    ("zh_CN", "汉语")
+    ("zh_CN", "汉语"),
 )
 
 
@@ -45,6 +45,7 @@ def _set_system_language(language=None):
 
     if sys.platform == "win32":
         import ctypes
+
         windll = ctypes.windll.kernel32
 
         if not default_locale:
@@ -55,8 +56,10 @@ def _set_system_language(language=None):
 
     elif sys.platform == "darwin":
         import plistlib
+
         os_preferences_path = os.path.join(
-            os.path.expanduser("~"), "Library", "Preferences", ".GlobalPreferences.plist")
+            os.path.expanduser("~"), "Library", "Preferences", ".GlobalPreferences.plist"
+        )
 
         try:
             with open(os_preferences_path, "rb") as file_handle:

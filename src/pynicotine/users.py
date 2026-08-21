@@ -23,7 +23,6 @@ from pynicotine.utils import open_uri
 
 
 class WatchedUser:
-
     __slots__ = ("username", "upload_speed", "files", "folders", "contexts", "is_implicit")
 
     def __init__(self, username):
@@ -37,9 +36,22 @@ class WatchedUser:
 
 
 class Users:
-    __slots__ = ("login_status", "login_username", "public_ip_address", "public_port",
-                 "server_hostname", "server_port", "privileges_left", "_should_open_privileges_url",
-                 "addresses", "countries", "statuses", "watched", "privileged", "_ip_requested")
+    __slots__ = (
+        "login_status",
+        "login_username",
+        "public_ip_address",
+        "public_port",
+        "server_hostname",
+        "server_port",
+        "privileges_left",
+        "_should_open_privileges_url",
+        "addresses",
+        "countries",
+        "statuses",
+        "watched",
+        "privileged",
+        "_ip_requested",
+    )
     USERNAME_MAX_LENGTH = 30
 
     def __init__(self):
@@ -72,7 +84,7 @@ class Users:
             ("user-login-required", self._user_login_required),
             ("user-stats", self._user_stats),
             ("user-status", self._user_status),
-            ("watch-user", self._watch_user)
+            ("watch-user", self._watch_user),
         ):
             events.connect(event_name, callback)
 
@@ -107,7 +119,9 @@ class Users:
         default_server_hostname, _port = config.defaults["server"]["server"]
         default_server_domain = default_server_hostname.split(".", maxsplit=1)[-1]
 
-        if not self.server_hostname or not self.server_hostname.endswith(f".{default_server_domain}"):
+        if not self.server_hostname or not self.server_hostname.endswith(
+            f".{default_server_domain}"
+        ):
             # Only official server is supported for now
             return
 
@@ -175,8 +189,10 @@ class Users:
             watched_user.is_implicit = False
 
         watched_user.contexts.add(context)
-        log.add_conn("Watching user %s in context '%s'. Active contexts: %s",
-                     (username, context, watched_user.contexts))
+        log.add_conn(
+            "Watching user %s in context '%s'. Active contexts: %s",
+            (username, context, watched_user.contexts),
+        )
 
     def unwatch_user(self, username, context):
         """Tells the server we no longer wish to receive status updates for a
@@ -191,8 +207,10 @@ class Users:
             return
 
         watched_user.contexts.discard(context)
-        log.add_conn("Unwatching user %s in context '%s'. Remaining contexts: %s",
-                     (username, context, watched_user.contexts))
+        log.add_conn(
+            "Unwatching user %s in context '%s'. Remaining contexts: %s",
+            (username, context, watched_user.contexts),
+        )
 
         if watched_user.contexts:
             return
@@ -250,7 +268,9 @@ class Users:
 
             if msg.ip_address is not None:
                 self.public_ip_address = msg.ip_address
-                self.countries[username] = country_code = core.network_filter.get_country_code(msg.ip_address)
+                self.countries[username] = country_code = core.network_filter.get_country_code(
+                    msg.ip_address
+                )
                 events.emit("user-country", username, country_code)
 
             if msg.banner:
@@ -267,7 +287,11 @@ class Users:
             events.emit("invalid-password")
             return
 
-        log.add(_("Unable to connect to the server. Reason: %s"), msg.rejection_reason, title=_("Cannot Connect"))
+        log.add(
+            _("Unable to connect to the server. Reason: %s"),
+            msg.rejection_reason,
+            title=_("Cannot Connect"),
+        )
 
     def _get_peer_address(self, msg):
         """Server code 3."""
@@ -275,7 +299,7 @@ class Users:
         username = msg.user
         notify = self._ip_requested.pop(username, None)
         ip_address = msg.ip_address
-        user_offline = (ip_address == "0.0.0.0")
+        user_offline = ip_address == "0.0.0.0"
         country_code = core.network_filter.get_country_code(ip_address)
 
         if user_offline:
@@ -303,7 +327,8 @@ class Users:
         if user_offline:
             log.add(
                 _("Cannot retrieve the IP of user %(user)s, since this user is offline"),
-                {"user": username}, title=_("User IP Address")
+                {"user": username},
+                title=_("User IP Address"),
             )
             return
 
@@ -313,12 +338,11 @@ class Users:
         else:
             country = ""
 
-        log.add(_("IP address of user %(user)s: %(ip)s, port %(port)i%(country)s"), {
-            "user": username,
-            "ip": msg.ip_address,
-            "port": msg.port,
-            "country": country
-        }, title=_("User IP Address"))
+        log.add(
+            _("IP address of user %(user)s: %(ip)s, port %(port)i%(country)s"),
+            {"user": username, "ip": msg.ip_address, "port": msg.port, "country": country},
+            title=_("User IP Address"),
+        )
 
     def _watch_user(self, msg):
         """Server code 5."""
@@ -345,8 +369,9 @@ class Users:
                 self.privileged.remove(username)
 
         if status not in {UserStatus.OFFLINE, UserStatus.ONLINE, UserStatus.AWAY}:
-            log.add_debug("Received an unknown status %s for user %s from the server",
-                          (status, username))
+            log.add_debug(
+                "Received an unknown status %s for user %s from the server", (status, username)
+            )
 
         # Ignore invalid status updates for our own username in case we've already
         # changed our status again by the time they arrive from the server
@@ -354,7 +379,7 @@ class Users:
             msg.user = None
             return
 
-        is_watched = (username in self.watched)
+        is_watched = username in self.watched
 
         # User went offline, reset stored IP address and country
         if status == UserStatus.OFFLINE:
@@ -408,13 +433,16 @@ class Users:
             stats.files = files
             stats.folders = folders
 
-        core.pluginhandler.user_stats_notification(msg.user, stats={
-            "avgspeed": upload_speed,
-            "files": files,
-            "dirs": folders,
-            "shared_size": None,
-            "source": "server"
-        })
+        core.pluginhandler.user_stats_notification(
+            msg.user,
+            stats={
+                "avgspeed": upload_speed,
+                "files": files,
+                "dirs": folders,
+                "shared_size": None,
+                "source": "server",
+            },
+        )
 
     @staticmethod
     def _admin_message(msg):
@@ -434,13 +462,20 @@ class Users:
         seconds = msg.seconds
 
         if seconds <= 0:
-            log.add(_("You have no Soulseek privileges. While privileges are active, your downloads "
-                      "will be queued ahead of those of non-privileged users."))
+            log.add(
+                _(
+                    "You have no Soulseek privileges. While privileges are active, your downloads "
+                    "will be queued ahead of those of non-privileged users."
+                )
+            )
 
             if self._should_open_privileges_url:
                 self.open_privileges_url()
         else:
-            log.add(_("%(duration)s of Soulseek privileges left"), {"duration": human_duration_approx(seconds)})
+            log.add(
+                _("%(duration)s of Soulseek privileges left"),
+                {"duration": human_duration_approx(seconds)},
+            )
 
         self.privileges_left = seconds
         self._should_open_privileges_url = False
@@ -457,6 +492,7 @@ class Users:
     def _user_login_required(self, username):
 
         log.add(
-            _("User %(user)s needs to be logged in first"), {"user": username},
-            title=_("User Offline")
+            _("User %(user)s needs to be logged in first"),
+            {"user": username},
+            title=_("User Offline"),
         )

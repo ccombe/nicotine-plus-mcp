@@ -12,7 +12,6 @@ from pynicotine.logfacility import log
 
 
 class Application:
-
     def __init__(self):
 
         sys.excepthook = self.on_critical_error
@@ -25,7 +24,7 @@ class Application:
             ("invalid-password", self.on_invalid_password),
             ("invalid-username", self.on_invalid_username),
             ("setup", self.on_setup),
-            ("shares-unavailable", self.on_shares_unavailable)
+            ("shares-unavailable", self.on_shares_unavailable),
         ):
             events.connect(event_name, callback)
 
@@ -61,20 +60,29 @@ class Application:
 
     def on_confirm_quit(self):
         responses = "[y/N] "
-        cli.prompt(_("Do you really want to exit? %s") % responses, callback=self.on_confirm_quit_response)
+        cli.prompt(
+            _("Do you really want to exit? %s") % responses, callback=self.on_confirm_quit_response
+        )
 
     def on_invalid_password(self, *_args):
 
-        log.add(_("User %s already exists, and the password you entered is invalid."),
-                config.sections["server"]["login"])
+        log.add(
+            _("User %s already exists, and the password you entered is invalid."),
+            config.sections["server"]["login"],
+        )
         log.add(_("Type %s to log in with another username or password."), "/connect")
 
         config.sections["server"]["passw"] = ""
 
     def on_invalid_username(self, *_args):
 
-        log.add(_("Username %s is invalid, please choose a different one. Usernames can only "
-                  "contain letters (A-Z), numbers and spaces."), config.sections["server"]["login"])
+        log.add(
+            _(
+                "Username %s is invalid, please choose a different one. Usernames can only "
+                "contain letters (A-Z), numbers and spaces."
+            ),
+            config.sections["server"]["login"],
+        )
         log.add(_("Type %s to log in with another username."), "/connect")
 
         config.sections["server"]["passw"] = ""
@@ -94,8 +102,12 @@ class Application:
         cli.prompt(_("Password: "), callback=self.on_setup_password_response, is_silent=True)
 
     def on_setup(self):
-        log.add(_("To create a new Soulseek account, fill in your desired username and password. If you "
-                  "already have an account, fill in your existing login details."))
+        log.add(
+            _(
+                "To create a new Soulseek account, fill in your desired username and password. If you "
+                "already have an account, fill in your existing login details."
+            )
+        )
         cli.prompt(_("Username: "), callback=self.on_setup_username_response)
 
     def on_shares_unavailable_response(self, user_input):
@@ -116,7 +128,9 @@ class Application:
         for virtual_name, folder_path in shares:
             shares_list_message += f'• "{virtual_name}" {folder_path}\n'
 
-        shares_list_message += "\n" + _("Verify that external disks are mounted and folder permissions are correct.")
+        shares_list_message += "\n" + _(
+            "Verify that external disks are mounted and folder permissions are correct."
+        )
 
         log.add(shares_list_message)
         cli.prompt(_("Retry rescan? %s") % responses, callback=self.on_shares_unavailable_response)

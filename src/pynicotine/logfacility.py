@@ -41,9 +41,17 @@ class LogLevel:
 
 
 class Logger:
-    __slots__ = ("debug_file_name", "downloads_file_name", "uploads_file_name", "debug_folder_path",
-                 "transfer_folder_path", "room_folder_path", "private_chat_folder_path",
-                 "_log_levels", "_log_files")
+    __slots__ = (
+        "debug_file_name",
+        "downloads_file_name",
+        "uploads_file_name",
+        "debug_folder_path",
+        "transfer_folder_path",
+        "room_folder_path",
+        "private_chat_folder_path",
+        "_log_levels",
+        "_log_files",
+    )
 
     PREFIXES = {
         LogLevel.DOWNLOAD: "Download",
@@ -53,15 +61,10 @@ class Logger:
         LogLevel.CONNECTION: "Conn",
         LogLevel.MESSAGE: "Msg",
         LogLevel.TRANSFER: "Transfer",
-        LogLevel.MISCELLANEOUS: "Misc"
+        LogLevel.MISCELLANEOUS: "Misc",
     }
 
-    EXCLUDED_MSGS = {
-        DistribEmbeddedMessage,
-        DistribSearch,
-        EmbeddedMessage,
-        UnknownPeerMessage
-    }
+    EXCLUDED_MSGS = {DistribEmbeddedMessage, DistribSearch, EmbeddedMessage, UnknownPeerMessage}
 
     def __init__(self):
 
@@ -135,7 +138,8 @@ class Logger:
             os.makedirs(folder_path_encoded)
 
         log_file = self._log_files[file_path] = LogFile(
-            path=file_path, handle=open(file_path_encoded, "ab+"))  # pylint: disable=consider-using-with
+            path=file_path, handle=open(file_path_encoded, "ab+")
+        )  # pylint: disable=consider-using-with
 
         # Disable file access for outsiders
         os.chmod(file_path_encoded, 0o600)
@@ -161,12 +165,13 @@ class Logger:
 
         except Exception as error:
             # Avoid infinite recursion
-            should_log_file = (folder_path != self.debug_folder_path)
+            should_log_file = folder_path != self.debug_folder_path
 
-            self._add(_('Couldn\'t write to log file "%(filename)s": %(error)s'), {
-                "filename": safe_path_join(folder_path, f"{basename}.log"),
-                "error": error
-            }, should_log_file=should_log_file)
+            self._add(
+                _('Couldn\'t write to log file "%(filename)s": %(error)s'),
+                {"filename": safe_path_join(folder_path, f"{basename}.log"), "error": error},
+                should_log_file=should_log_file,
+            )
 
     def _close_log_file(self, log_file):
 
@@ -174,10 +179,10 @@ class Logger:
             log_file.handle.close()
 
         except OSError as error:
-            self.add_debug('Failed to close log file "%(filename)s": %(error)s', {
-                "filename": log_file.path,
-                "error": error
-            })
+            self.add_debug(
+                'Failed to close log file "%(filename)s": %(error)s',
+                {"filename": log_file.path, "error": error},
+            )
 
         del self._log_files[log_file.path]
 
@@ -198,10 +203,18 @@ class Logger:
 
     def update_folder_paths(self):
 
-        self.debug_folder_path = self._normalize_folder_path(config.sections["logging"]["debuglogsdir"])
-        self.transfer_folder_path = self._normalize_folder_path(config.sections["logging"]["transferslogsdir"])
-        self.room_folder_path = self._normalize_folder_path(config.sections["logging"]["roomlogsdir"])
-        self.private_chat_folder_path = self._normalize_folder_path(config.sections["logging"]["privatelogsdir"])
+        self.debug_folder_path = self._normalize_folder_path(
+            config.sections["logging"]["debuglogsdir"]
+        )
+        self.transfer_folder_path = self._normalize_folder_path(
+            config.sections["logging"]["transferslogsdir"]
+        )
+        self.room_folder_path = self._normalize_folder_path(
+            config.sections["logging"]["roomlogsdir"]
+        )
+        self.private_chat_folder_path = self._normalize_folder_path(
+            config.sections["logging"]["privatelogsdir"]
+        )
 
     def open_log(self, folder_path, basename):
         self._log_file_operation(folder_path, basename, self.open_log_callback)
@@ -232,10 +245,10 @@ class Logger:
                 # Fewer lines in file than our limit, stop here
                 break
 
-            lines_left -= block.count(b'\n')
+            lines_left -= block.count(b"\n")
 
         file_handle.seek(0, os.SEEK_END)
-        return b''.join(blocks).splitlines()[-num_lines:]
+        return b"".join(blocks).splitlines()[-num_lines:]
 
     def read_log(self, folder_path, basename, num_lines):
 
@@ -249,10 +262,10 @@ class Logger:
                 lines = self._get_log_lines(log_file, num_lines)
 
         except Exception as error:
-            self._add(_("Cannot access log file %(path)s: %(error)s"), {
-                "path": safe_path_join(folder_path, f"{basename}.log"),
-                "error": error
-            })
+            self._add(
+                _("Cannot access log file %(path)s: %(error)s"),
+                {"path": safe_path_join(folder_path, f"{basename}.log"), "error": error},
+            )
 
         if log_file is not None:
             self._close_log_file(log_file)
@@ -274,7 +287,9 @@ class Logger:
             callback(file_path)
 
         except Exception as error:
-            self._add(_("Cannot access log file %(path)s: %(error)s"), {"path": file_path, "error": error})
+            self._add(
+                _("Cannot access log file %(path)s: %(error)s"), {"path": file_path, "error": error}
+            )
 
     def open_log_callback(self, file_path):
         open_file_path(file_path, create_file=True)
@@ -312,8 +327,11 @@ class Logger:
 
         if should_log_file and config.sections["logging"].get("debug_file_output", False):
             events.invoke_main_thread(
-                self.write_log_file, folder_path=self.debug_folder_path,
-                basename=self.debug_file_name, text=msg)
+                self.write_log_file,
+                folder_path=self.debug_folder_path,
+                basename=self.debug_file_name,
+                text=msg,
+            )
 
         try:
             timestamp_format = config.sections["logging"].get("log_timestamp", "%x %X")

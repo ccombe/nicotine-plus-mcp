@@ -35,7 +35,7 @@ class UserInfo:
             ("server-disconnect", self._server_disconnect),
             ("server-login", self._server_login),
             ("user-info-request", self._user_info_request),
-            ("user-info-response", self._user_info_response)
+            ("user-info-response", self._user_info_response),
         ):
             events.connect(event_name, callback)
 
@@ -57,7 +57,8 @@ class UserInfo:
 
         if requesting_username is not None and requesting_ip_address is not None:
             permission_level, reject_reason = core.shares.check_user_permission(
-                requesting_username, requesting_ip_address)
+                requesting_username, requesting_ip_address
+            )
         else:
             permission_level = PermissionLevel.PUBLIC
             reject_reason = None
@@ -73,7 +74,9 @@ class UserInfo:
                 descr = f"You are not allowed to download my shared files.\nReason: {reject_reason}"
         else:
             try:
-                with open(encode_path(os.path.expandvars(config.sections["userinfo"]["pic"])), "rb") as file_handle:
+                with open(
+                    encode_path(os.path.expandvars(config.sections["userinfo"]["pic"])), "rb"
+                ) as file_handle:
                     pic = file_handle.read()
 
             except Exception:
@@ -91,8 +94,12 @@ class UserInfo:
                 uploadallowed = 0
 
         msg = UserInfoResponse(
-            descr=descr, pic=pic, totalupl=totalupl, queuesize=queuesize, slotsavail=slotsavail,
-            uploadallowed=uploadallowed
+            descr=descr,
+            pic=pic,
+            totalupl=totalupl,
+            queuesize=queuesize,
+            slotsavail=slotsavail,
+            uploadallowed=uploadallowed,
         )
         msg.username = core.users.login_username or config.sections["server"]["login"]
         return msg
@@ -157,10 +164,10 @@ class UserInfo:
             log.add(_("Picture saved to %s"), file_path)
 
         except Exception as error:
-            log.add(_("Cannot save picture to %(filename)s: %(error)s"), {
-                "filename": file_path,
-                "error": error
-            })
+            log.add(
+                _("Cannot save picture to %(filename)s: %(error)s"),
+                {"filename": file_path, "error": error},
+            )
 
     def _peer_connection_error(self, username, conn_type, msgs, is_offline=False):
 
@@ -174,7 +181,9 @@ class UserInfo:
 
         for msg in msgs:
             if msg.__class__ in failed_msg_types:
-                core.send_message_to_network_thread(RemoveAllowedResponse(UserInfoResponse, username))
+                core.send_message_to_network_thread(
+                    RemoveAllowedResponse(UserInfoResponse, username)
+                )
                 events.emit("user-info-failed", username, is_offline)
                 break
 
@@ -185,7 +194,10 @@ class UserInfo:
         ip_address, _port = msg.addr
         request_time = time.monotonic()
 
-        if username in self._requested_info_times and request_time < self._requested_info_times[username] + 0.4:
+        if (
+            username in self._requested_info_times
+            and request_time < self._requested_info_times[username] + 0.4
+        ):
             # Ignoring request, because it's less than half a second since the
             # last one by this user
             return
