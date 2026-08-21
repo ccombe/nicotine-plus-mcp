@@ -40,13 +40,3 @@ dev = [
     "ty>=0.0.73",
     "pytest-cov>=7.1.0",
 ]
-
-[tool.mypy]
-python_version = "3.11"
-strict = false
-warn_return_any = true
-warn_unused_configs = true
-ignore_missing_imports = true
-exclude = [
-    "^src/pynicotine/",
-]

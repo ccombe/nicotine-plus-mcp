@@ -200,15 +200,16 @@ class NicotineEngine:
         self._is_connected = False
         self._login_event.clear()
 
-    def _on_invalid_password(self, *_args: Any) -> None:
+    def _record_auth_error(self, reason: str) -> None:
         self._is_connected = False
-        self._login_error = "Invalid password for user"
+        self._login_error = reason
         self._login_event.set()
 
+    def _on_invalid_password(self, *_args: Any) -> None:
+        self._record_auth_error("Invalid password for user")
+
     def _on_invalid_username(self, *_args: Any) -> None:
-        self._is_connected = False
-        self._login_error = "Invalid username"
-        self._login_event.set()
+        self._record_auth_error("Invalid username")
 
     def _on_file_search_response(self, msg: Any) -> None:
         token = getattr(msg, "token", None)
