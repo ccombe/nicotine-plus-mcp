@@ -19,7 +19,7 @@ async def test_engine_get_connection_status_success() -> None:
         "active_downloads_count": 2,
         "queued_downloads_count": 1,
     }
-    with patch.object(engine, "_http_request", return_value=mock_status_payload):
+    with patch.object(engine.adapter, "_raw_http_request", return_value=mock_status_payload):
         status = engine.get_connection_status()
         assert status.connected is True
         assert status.username == "desktop_user"
@@ -30,7 +30,9 @@ async def test_engine_get_connection_status_success() -> None:
 @pytest.mark.asyncio
 async def test_engine_enqueue_download() -> None:
     engine = NicotineEngine()
-    with patch.object(engine, "_http_request", return_value={"success": True}) as mock_req:
+    with patch.object(
+        engine.adapter, "_raw_http_request", return_value={"success": True}
+    ) as mock_req:
         res = engine.enqueue_download(
             user="uploader",
             virtual_path="Music/Track.mp3",
@@ -79,7 +81,9 @@ async def test_engine_get_downloads_status_and_clear() -> None:
     ]
 
     with patch.object(
-        engine, "_http_request", side_effect=[mock_downloads_payload, {"cleared_count": 1}]
+        engine.adapter,
+        "_raw_http_request",
+        side_effect=[mock_downloads_payload, {"cleared_count": 1}],
     ):
         statuses = engine.get_downloads_status()
         assert len(statuses) == 2
@@ -108,7 +112,7 @@ async def test_engine_search_and_rank() -> None:
             "upload_speed_bps": 500000,
         }
     ]
-    with patch.object(engine, "_http_request", return_value=raw_search_items):
+    with patch.object(engine.adapter, "_raw_http_request", return_value=raw_search_items):
         ranked = await engine.search_and_rank(query="Track", max_results=10)
         assert len(ranked) == 1
         assert ranked[0].filename == "Track.mp3"
@@ -240,10 +244,10 @@ async def test_engine_auto_find_and_download_batch_with_invalid_and_missing_entr
 
 def test_nicotine_bridge_url_env_var_takes_priority(monkeypatch: pytest.MonkeyPatch) -> None:
     """NICOTINE_BRIDGE_URL must be the first candidate tried."""
-    from nicotine_mcp.engine import _get_candidate_bridge_urls
+    from nicotine_mcp.adapters.bridge import get_candidate_bridge_urls
 
     monkeypatch.setenv("NICOTINE_BRIDGE_URL", "http://192.168.1.100:8088")
-    urls = _get_candidate_bridge_urls()
+    urls = get_candidate_bridge_urls()
     assert urls[0] == "http://192.168.1.100:8088"
 
 

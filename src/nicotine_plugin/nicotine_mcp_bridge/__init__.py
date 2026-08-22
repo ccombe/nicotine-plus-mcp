@@ -313,6 +313,27 @@ def _parse_gui_search_row(row: Any) -> dict[str, Any] | None:
         return None
 
 
+def _extract_transfers_list(core: Any) -> list[Any]:
+    if not core:
+        return []
+    dl_obj = getattr(getattr(core, "transfers", None), "downloads", None) or getattr(
+        getattr(core, "downloads", None), "transfers", None
+    )
+    if dl_obj is None:
+        return []
+    if isinstance(dl_obj, dict):
+        items: list[Any] = []
+        for val in dl_obj.values():
+            if isinstance(val, (list, tuple, set)):
+                items.extend(val)
+            else:
+                items.append(val)
+        return items
+    if isinstance(dl_obj, (list, tuple, set)):
+        return list(dl_obj)
+    return []
+
+
 class Plugin(BasePlugin):
     """Nicotine+ Desktop Plugin exposing a local REST API on 127.0.0.1:8088."""
 
@@ -424,34 +445,11 @@ class Plugin(BasePlugin):
 
     def get_downloads(self) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
-        if not self.core:
-            return results
-
-        transfers_list: list[Any] = []
-        # Check core.transfers.downloads (PyNicotine standard)
-        if hasattr(self.core, "transfers") and hasattr(self.core.transfers, "downloads"):
-            dl_obj = self.core.transfers.downloads
-            if isinstance(dl_obj, dict):
-                for val in dl_obj.values():
-                    if isinstance(val, (list, tuple, set)):
-                        transfers_list.extend(val)
-                    else:
-                        transfers_list.append(val)
-            elif isinstance(dl_obj, (list, tuple, set)):
-                transfers_list.extend(dl_obj)
-        elif hasattr(self.core, "downloads") and hasattr(self.core.downloads, "transfers"):
-            dl_obj = self.core.downloads.transfers
-            if isinstance(dl_obj, dict):
-                transfers_list.extend(dl_obj.values())
-            elif isinstance(dl_obj, (list, tuple, set)):
-                transfers_list.extend(dl_obj)
-
-        for transfer in transfers_list:
+        for transfer in _extract_transfers_list(self.core):
             try:
                 results.append(_parse_transfer_item(transfer))
             except Exception:
                 pass
-
         return results
 
     def get_gui_search_results(self) -> list[dict[str, Any]]:

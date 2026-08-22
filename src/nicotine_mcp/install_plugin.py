@@ -13,6 +13,7 @@ After installation, enable the plugin in Nicotine+:
 from __future__ import annotations
 
 import ast
+import json
 import os
 import shutil
 import sys
@@ -210,8 +211,6 @@ def diagnose_bridge() -> dict[str, Any]:
         url = "http://127.0.0.1:8088/status"
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
         with urllib.request.urlopen(req, timeout=1.5) as resp:
-            import json
-
             status_data = json.loads(resp.read().decode("utf-8"))
             bridge_responding = True
     except Exception:

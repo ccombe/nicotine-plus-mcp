@@ -16,7 +16,6 @@ from nicotine_mcp.adapters import (
     NicotineBridgeError,
     create_adapter,
 )
-from nicotine_mcp.adapters.bridge import get_candidate_bridge_urls
 from nicotine_mcp.exceptions import SoulseekRateLimitError
 from nicotine_mcp.ports import SoulseekClientPort
 from nicotine_mcp.rate_limiter import SearchResultCache, SoulseekRateLimiter
@@ -35,15 +34,12 @@ from nicotine_mcp.types import (
     SearchResultItem,
 )
 
-_get_candidate_bridge_urls = get_candidate_bridge_urls
-
 __all__ = [
     "NicotineBridgeError",
     "NicotineEngine",
     "SearchResultCache",
     "SoulseekRateLimitError",
     "SoulseekRateLimiter",
-    "_get_candidate_bridge_urls",
 ]
 
 
@@ -84,11 +80,6 @@ class NicotineEngine:
 
         self._search_cache = search_cache or SearchResultCache()
 
-        if isinstance(self._adapter, DesktopBridgeAdapter):
-            self._adapter._http_requester = lambda *args, **kwargs: self._http_request(
-                *args, **kwargs
-            )
-
     @property
     def adapter(self) -> SoulseekClientPort:
         """Access the underlying SoulseekClientPort adapter."""
@@ -121,16 +112,6 @@ class NicotineEngine:
         """Resets the singleton instance (useful for unit testing)."""
         with cls._lock:
             cls._instance = None
-
-    def _raw_http_request(
-        self,
-        endpoint: str,
-        method: str = "GET",
-        data: dict[str, Any] | None = None,
-        timeout: float = 3.0,
-    ) -> dict[str, Any]:
-        """Backward-compatibility proxy to _http_request."""
-        return self._http_request(endpoint, method=method, data=data, timeout=timeout)
 
     def _http_request(
         self,

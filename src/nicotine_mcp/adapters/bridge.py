@@ -7,9 +7,9 @@ import json
 import os
 import urllib.error
 import urllib.request
-from collections.abc import Callable
 from typing import Any
 
+from nicotine_mcp.exceptions import NicotineBridgeError
 from nicotine_mcp.types import (
     ConnectionStatus,
     DownloadStatusItem,
@@ -17,10 +17,6 @@ from nicotine_mcp.types import (
     SearchResultItem,
     TransferStatusEnum,
 )
-
-
-class NicotineBridgeError(Exception):
-    """Raised when communication with the Nicotine+ bridge fails."""
 
 
 def _get_wsl_gateway_ip() -> str | None:
@@ -57,7 +53,6 @@ class DesktopBridgeAdapter:
     def __init__(self, base_url: str | None = None) -> None:
         self._explicit_url = base_url
         self._base_url: str | None = base_url
-        self._http_requester: Callable[..., Any] | None = None
 
     def _http_request(
         self,
@@ -66,8 +61,6 @@ class DesktopBridgeAdapter:
         data: dict[str, Any] | None = None,
         timeout: float = 5.0,
     ) -> Any:
-        if self._http_requester is not None:
-            return self._http_requester(path, method=method, data=data, timeout=timeout)
         return self._raw_http_request(path, method=method, data=data, timeout=timeout)
 
     def _resolve_candidate_urls(self) -> list[str]:
