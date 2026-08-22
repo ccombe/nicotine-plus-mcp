@@ -213,7 +213,12 @@ def _parse_search_response_items(msg: Any, user: str) -> list[dict[str, Any]]:
     free_slots = bool(getattr(msg, "freeulslots", False))
     upload_speed = int(getattr(msg, "ulspeed", 0) or 0)
     in_queue = int(getattr(msg, "inqueue", 0) or 0)
-    queue_pos = 0 if free_slots else (in_queue if in_queue > 0 else 1)
+    if free_slots:
+        queue_pos = 0
+    elif in_queue > 0:
+        queue_pos = in_queue
+    else:
+        queue_pos = 1
 
     items: list[dict[str, Any]] = []
     for fileinfo in file_list:

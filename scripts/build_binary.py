@@ -71,7 +71,7 @@ def build_standalone_binary() -> Path:
     if not binary_path.exists():
         raise FileNotFoundError(f"Expected built binary not found at {binary_path}")
 
-    print(f"\n🎉 Standalone binary built successfully:")
+    print("\n🎉 Standalone binary built successfully:")
     print(f"   Path: {binary_path}")
     print(f"   Size: {binary_path.stat().st_size / (1024 * 1024):.2f} MB")
     return binary_path

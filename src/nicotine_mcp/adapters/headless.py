@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from nicotine_mcp.types import (
     ConnectionStatus,
     DownloadStatusItem,
@@ -32,6 +34,7 @@ class HeadlessNicotineAdapter:
         filter_opts: SearchFilter | None = None,
         timeout_seconds: float = 6.0,
     ) -> list[SearchResultItem]:
+        await asyncio.sleep(0)
         del query, filter_opts, timeout_seconds
         raise NotImplementedError(
             "Headless direct daemon mode is not yet initialized. "
