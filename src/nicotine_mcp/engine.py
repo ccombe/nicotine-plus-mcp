@@ -244,9 +244,7 @@ class NicotineEngine:
             preferred_format=preferred_format,
         )
 
-        if len(queries) == 1 and any(
-            marker in queries[0] for marker in ("\n", "](http", "http://", "https://")
-        ):
+        if len(queries) == 1 and any(marker in queries[0] for marker in ("\n", "](http", "://")):
             parsed_queries = clean_tracklist(queries[0])
         else:
             parsed_queries = [clean_track_query(q) if q.strip() else "" for q in queries]

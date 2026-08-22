@@ -133,11 +133,15 @@ def _update_enabled_plugins_line(line_val: str) -> str:
         return "enabled = ['nicotine_mcp_bridge']"
 
 
+CONFIG_ENABLE_TRUE = "enable = True"
+CONFIG_DEFAULT_ENABLED = "enabled = ['nicotine_mcp_bridge']"
+
+
 def _inject_or_update_plugins_section(lines: list[str]) -> list[str]:
     """Ensure [plugins] section exists and has enable=True and nicotine_mcp_bridge enabled."""
     start, end = _find_section_bounds(lines, "plugins")
     if start == -1:
-        lines.extend(["\n[plugins]", "enable = True", "enabled = ['nicotine_mcp_bridge']"])
+        lines.extend(["\n[plugins]", CONFIG_ENABLE_TRUE, CONFIG_DEFAULT_ENABLED])
         return lines
 
     found_enable = False
@@ -145,17 +149,17 @@ def _inject_or_update_plugins_section(lines: list[str]) -> list[str]:
     for i in range(start + 1, end):
         line = lines[i].strip()
         if line.startswith("enable") and not line.startswith("enabled"):
-            lines[i] = "enable = True"
+            lines[i] = CONFIG_ENABLE_TRUE
             found_enable = True
         elif line.startswith("enabled"):
             lines[i] = _update_enabled_plugins_line(lines[i])
             found_enabled = True
 
     if not found_enable:
-        lines.insert(start + 1, "enable = True")
+        lines.insert(start + 1, CONFIG_ENABLE_TRUE)
         start += 1
     if not found_enabled:
-        lines.insert(start + 1, "enabled = ['nicotine_mcp_bridge']")
+        lines.insert(start + 1, CONFIG_DEFAULT_ENABLED)
     return lines
 
 

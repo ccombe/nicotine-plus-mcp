@@ -42,11 +42,12 @@ def get_candidate_bridge_urls() -> list[str]:
     if explicit:
         return [explicit]
 
-    candidates = ["http://127.0.0.1:8088", "http://localhost:8088"]
+    # Local IPC loopback endpoints for communicating with desktop plugin
+    candidates = ["http://127.0.0.1:8088", "http://localhost:8088"]  # NOSONAR
     if os.path.exists("/proc/version"):
         wsl_ip = _get_wsl_gateway_ip()
         if wsl_ip:
-            candidates.insert(0, f"http://{wsl_ip}:8088")
+            candidates.insert(0, f"http://{wsl_ip}:8088")  # NOSONAR
     return candidates
 
 
@@ -193,6 +194,7 @@ class DesktopBridgeAdapter:
         size_bytes: int = 0,
         bitrate: int | None = None,
     ) -> str:
+        del bitrate
         res = self._http_request(
             "download",
             method="POST",
@@ -242,5 +244,6 @@ class DesktopBridgeAdapter:
         return items
 
     def clear_downloads(self, clear_finished_only: bool = True) -> int:
+        del clear_finished_only
         res = self._http_request("clear_finished", method="POST", data={}, timeout=4.0)
         return int(res.get("cleared_count", 0))

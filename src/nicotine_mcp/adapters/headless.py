@@ -32,6 +32,7 @@ class HeadlessNicotineAdapter:
         filter_opts: SearchFilter | None = None,
         timeout_seconds: float = 6.0,
     ) -> list[SearchResultItem]:
+        del query, filter_opts, timeout_seconds
         raise NotImplementedError(
             "Headless direct daemon mode is not yet initialized. "
             "Please run Nicotine+ with the bridge plugin enabled (default) or set NICOTINE_BACKEND=bridge."
@@ -44,10 +45,12 @@ class HeadlessNicotineAdapter:
         size_bytes: int = 0,
         bitrate: int | None = None,
     ) -> str:
+        del user, virtual_path, size_bytes, bitrate
         raise NotImplementedError("Headless direct daemon mode is not yet initialized.")
 
     def get_downloads_status(self) -> list[DownloadStatusItem]:
         return []
 
     def clear_downloads(self, clear_finished_only: bool = True) -> int:
+        del clear_finished_only
         return 0

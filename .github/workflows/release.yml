@@ -33,7 +33,7 @@ jobs:
 
       - name: Verify Linting, Types & Tests
         run: |
-          uv sync --all-groups
+          uv sync --locked --all-groups
           uv lock --check
           uv run ruff check src/nicotine_mcp tests
           uv run ruff format --check src/nicotine_mcp tests

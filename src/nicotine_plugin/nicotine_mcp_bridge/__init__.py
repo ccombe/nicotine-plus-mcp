@@ -91,40 +91,51 @@ def _create_bridge_request_handler(plugin_instance: Plugin) -> type[BaseHTTPRequ
     return BridgeHTTPRequestHandler
 
 
+def _parse_4tuple_attributes(
+    vpath: Any, size: Any, quality: Any, duration: Any
+) -> tuple[str, int, int | None, bool | None, int | None, int | None, int | None]:
+    bitrate = is_vbr = sample_rate = bit_depth = None
+    if quality is not None and isinstance(quality, (list, tuple)):
+        bitrate = quality[0] if len(quality) > 0 else None
+        is_vbr = quality[1] if len(quality) > 1 else None
+        sample_rate = quality[2] if len(quality) > 2 else None
+        bit_depth = quality[3] if len(quality) > 3 else None
+    return (
+        str(vpath),
+        int(size),
+        bitrate,
+        is_vbr,
+        duration,
+        sample_rate,
+        bit_depth,
+    )
+
+
+def _parse_5tuple_attributes(
+    fileinfo: list[Any] | tuple[Any, ...],
+) -> tuple[str, int, int | None, bool | None, int | None, int | None, int | None]:
+    _code, vpath, size, _ext, attrs = fileinfo[:5]
+    if attrs is not None:
+        return (
+            str(vpath),
+            int(size),
+            getattr(attrs, "bitrate", None),
+            getattr(attrs, "vbr", None),
+            getattr(attrs, "length", None),
+            getattr(attrs, "sample_rate", None),
+            getattr(attrs, "bit_depth", None),
+        )
+    return str(vpath), int(size), None, None, None, None, None
+
+
 def _parse_file_attributes(
     fileinfo: Any,
 ) -> tuple[str, int, int | None, bool | None, int | None, int | None, int | None] | None:
     if isinstance(fileinfo, (list, tuple)):
         if len(fileinfo) >= 5:
-            _code, vpath, size, _ext, attrs = fileinfo[:5]
-            if attrs is not None:
-                return (
-                    str(vpath),
-                    int(size),
-                    getattr(attrs, "bitrate", None),
-                    getattr(attrs, "vbr", None),
-                    getattr(attrs, "length", None),
-                    getattr(attrs, "sample_rate", None),
-                    getattr(attrs, "bit_depth", None),
-                )
-            return str(vpath), int(size), None, None, None, None, None
+            return _parse_5tuple_attributes(fileinfo)
         if len(fileinfo) == 4:
-            vpath, size, quality, duration = fileinfo
-            bitrate = is_vbr = sample_rate = bit_depth = None
-            if quality is not None and isinstance(quality, (list, tuple)):
-                bitrate = quality[0] if len(quality) > 0 else None
-                is_vbr = quality[1] if len(quality) > 1 else None
-                sample_rate = quality[2] if len(quality) > 2 else None
-                bit_depth = quality[3] if len(quality) > 3 else None
-            return (
-                str(vpath),
-                int(size),
-                bitrate,
-                is_vbr,
-                duration,
-                sample_rate,
-                bit_depth,
-            )
+            return _parse_4tuple_attributes(*fileinfo)
         return None
 
     vpath = getattr(fileinfo, "path", getattr(fileinfo, "virtual_path", ""))
@@ -210,6 +221,89 @@ def _parse_search_response_items(msg: Any, user: str) -> list[dict[str, Any]]:
         if item:
             items.append(item)
     return items
+
+
+def _determine_transfer_status(status_raw: Any, reason_str: str) -> str:
+    status_mapping = {
+        TransferStatus.DOWNLOADING: "DOWNLOADING",
+        TransferStatus.QUEUED: "QUEUED",
+        TransferStatus.FINISHED: "FINISHED",
+        TransferStatus.PAUSED: "PAUSED",
+        TransferStatus.GETTING_STATUS: "GETTING_STATUS",
+        TransferStatus.INITIALIZING: "INITIALIZING",
+        TransferStatus.WAITING: "WAITING",
+        TransferStatus.ESTABLISHING: "ESTABLISHING",
+        TransferStatus.CANCELLED: "CANCELLED",
+        TransferStatus.FAILED: "FAILED",
+        TransferStatus.ABORTED: "ABORTED",
+        TransferStatus.DISCONNECTED: "DISCONNECTED",
+        TransferStatus.REJECTED: "REJECTED",
+    }
+    status_str = status_mapping.get(status_raw, "QUEUED")
+    status_raw_str = str(status_raw).lower() if status_raw else ""
+    failed_indicators = (
+        "not shared",
+        "denied",
+        "closed",
+        "timeout",
+        "cancel",
+        "error",
+        "fail",
+    )
+    if any(ind in reason_str or ind in status_raw_str for ind in failed_indicators):
+        return "FAILED"
+    return status_str
+
+
+def _parse_transfer_item(transfer: Any) -> dict[str, Any]:
+    status_raw = getattr(transfer, "status", None)
+    reason_str = str(getattr(transfer, "reason", "") or "").lower()
+    status_str = _determine_transfer_status(status_raw, reason_str)
+
+    progress = getattr(transfer, "percent", 0.0)
+    bytes_transferred = getattr(transfer, "current_byte_offset", 0)
+    speed = getattr(transfer, "speed", 0)
+    queue_pos = getattr(transfer, "queue_position", 0)
+    fn = getattr(transfer, "filename", "") or ""
+    vpath = getattr(transfer, "virtual_path", "") or fn
+    user = getattr(transfer, "username", getattr(transfer, "user", "")) or ""
+    destination = (
+        getattr(transfer, "real_path", "")
+        or getattr(transfer, "path", "")
+        or getattr(transfer, "destination_path", "")
+        or ""
+    )
+
+    return {
+        "id": f"{user}:{vpath}",
+        "user": user,
+        "filename": fn,
+        "virtual_path": vpath,
+        "destination_path": destination,
+        "size_bytes": getattr(transfer, "size", 0),
+        "current_bytes": bytes_transferred,
+        "progress_percent": round(progress, 2) if progress else 0.0,
+        "speed_bps": speed,
+        "queue_position": queue_pos if queue_pos else 0,
+        "status": status_str,
+    }
+
+
+def _parse_gui_search_row(row: Any) -> dict[str, Any] | None:
+    try:
+        return {
+            "user": str(row[0]),
+            "virtual_path": str(row[1]),
+            "filename": str(row[1]).replace("/", "\\").rpartition("\\")[2],
+            "size_bytes": int(row[2]),
+            "extension": str(row[3]).lower(),
+            "bitrate_kbps": int(row[4]) if row[4] else None,
+            "has_free_slot": bool(row[5]),
+            "queue_position": 0 if bool(row[5]) else int(row[6] or 1),
+            "upload_speed_bps": int(row[7] or 0),
+        }
+    except Exception:
+        return None
 
 
 class Plugin(BasePlugin):
@@ -319,69 +413,9 @@ class Plugin(BasePlugin):
         if not self.core.downloads or not hasattr(self.core.downloads, "transfers"):
             return results
 
-        status_mapping = {
-            TransferStatus.DOWNLOADING: "DOWNLOADING",
-            TransferStatus.QUEUED: "QUEUED",
-            TransferStatus.FINISHED: "FINISHED",
-            TransferStatus.PAUSED: "PAUSED",
-            TransferStatus.GETTING_STATUS: "GETTING_STATUS",
-            TransferStatus.INITIALIZING: "INITIALIZING",
-            TransferStatus.WAITING: "WAITING",
-            TransferStatus.ESTABLISHING: "ESTABLISHING",
-            TransferStatus.CANCELLED: "CANCELLED",
-            TransferStatus.FAILED: "FAILED",
-            TransferStatus.ABORTED: "ABORTED",
-            TransferStatus.DISCONNECTED: "DISCONNECTED",
-            TransferStatus.REJECTED: "REJECTED",
-        }
-
         try:
             for transfer in self.core.downloads.transfers.values():
-                status_raw = getattr(transfer, "status", None)
-                status_str = status_mapping.get(status_raw, "QUEUED")
-                progress = getattr(transfer, "percent", 0.0)
-                bytes_transferred = getattr(transfer, "current_byte_offset", 0)
-                speed = getattr(transfer, "speed", 0)
-                queue_pos = getattr(transfer, "queue_position", 0)
-                fn = getattr(transfer, "filename", "") or ""
-                vpath = getattr(transfer, "virtual_path", "") or fn
-                user = getattr(transfer, "username", getattr(transfer, "user", "")) or ""
-                destination = (
-                    getattr(transfer, "real_path", "")
-                    or getattr(transfer, "path", "")
-                    or getattr(transfer, "destination_path", "")
-                    or ""
-                )
-
-                reason_str = str(getattr(transfer, "reason", "") or "").lower()
-                status_raw_str = str(status_raw).lower() if status_raw else ""
-                failed_indicators = (
-                    "not shared",
-                    "denied",
-                    "closed",
-                    "timeout",
-                    "cancel",
-                    "error",
-                    "fail",
-                )
-                if any(ind in reason_str or ind in status_raw_str for ind in failed_indicators):
-                    status_str = "FAILED"
-
-                results.append(
-                    {
-                        "id": f"{user}:{vpath}",
-                        "user": user,
-                        "filename": fn,
-                        "virtual_path": vpath,
-                        "destination_path": destination,
-                        "size_bytes": getattr(transfer, "size", 0),
-                        "current_bytes": bytes_transferred,
-                        "progress_percent": round(progress, 2) if progress else 0.0,
-                        "speed_bps": speed,
-                        "queue_position": queue_pos if queue_pos else 0,
-                        "status": status_str,
-                    }
-                )
+                results.append(_parse_transfer_item(transfer))
         except Exception:
             pass
 
@@ -394,34 +428,21 @@ class Plugin(BasePlugin):
 
             gtk_app_mod = importlib.import_module("pynicotine.gtkgui.application")
             app = getattr(gtk_app_mod, "application", None)
-            if not app or not hasattr(app, "window") or not app.window:
+            if not app or not getattr(app, "window", None):
                 return results
 
             search_frame = getattr(app.window, "search", None)
             if not search_frame or not hasattr(search_frame, "searches"):
                 return results
 
-            for _search_id, tab in list(search_frame.searches.items()):
+            for tab in search_frame.searches.values():
                 model = getattr(tab, "model", None)
                 if not model:
                     continue
                 for row in model:
-                    try:
-                        results.append(
-                            {
-                                "user": str(row[0]),
-                                "virtual_path": str(row[1]),
-                                "filename": str(row[1]).replace("/", "\\").rpartition("\\")[2],
-                                "size_bytes": int(row[2]),
-                                "extension": str(row[3]).lower(),
-                                "bitrate_kbps": int(row[4]) if row[4] else None,
-                                "has_free_slot": bool(row[5]),
-                                "queue_position": 0 if bool(row[5]) else int(row[6] or 1),
-                                "upload_speed_bps": int(row[7] or 0),
-                            }
-                        )
-                    except Exception:
-                        continue
+                    item = _parse_gui_search_row(row)
+                    if item:
+                        results.append(item)
         except Exception:
             pass
         return results
