@@ -46,10 +46,13 @@ def build_standalone_binary() -> Path:
         f"--add-data={PLUGIN_SRC}{data_sep}nicotine_plugin/nicotine_mcp_bridge",
     ]
 
+    if shutil.which("uv"):
+        pyinstaller_cmd = ["uv", "run", "--locked", "pyinstaller"]
+    else:
+        pyinstaller_cmd = [sys.executable, "-m", "PyInstaller"]
+
     cmd = [
-        sys.executable,
-        "-m",
-        "PyInstaller",
+        *pyinstaller_cmd,
         "--name=nicotine-mcp",
         "--onefile",
         "--clean",
@@ -58,7 +61,8 @@ def build_standalone_binary() -> Path:
         *add_data_args,
         "--hidden-import=mcp",
         "--hidden-import=mcp.server",
-        "--hidden-import=mcp.server.fastmcp",
+        "--hidden-import=mcp.server.stdio",
+        "--hidden-import=mcp.server.sse",
         "--hidden-import=pydantic",
         "--hidden-import=cryptography",
         str(entrypoint),

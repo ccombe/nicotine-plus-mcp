@@ -35,9 +35,14 @@ def test() -> None:
     run_command(["uv", "run", "--locked", "pytest"])
 
 
+def build() -> None:
+    run_command([sys.executable, "scripts/build_binary.py"])
+    run_command(["uv", "build"])
+
+
 def main() -> None:
     if len(sys.argv) < 2:
-        print("Usage: ci_run.py [sync|lint|test|all]")
+        print("Usage: ci_run.py [sync|lint|test|build|all]")
         sys.exit(1)
 
     target = sys.argv[1]
@@ -47,10 +52,13 @@ def main() -> None:
         lint()
     elif target == "test":
         test()
+    elif target == "build":
+        build()
     elif target == "all":
         sync()
         lint()
         test()
+        build()
     else:
         print(f"Unknown target: {target}")
         sys.exit(1)

@@ -34,6 +34,9 @@ jobs:
       - name: Lint, Type Check & Security Audit
         run: python scripts/ci_run.py lint
 
+      - name: Verify Standalone Binary & Package Build
+        run: python scripts/ci_run.py build
+
   test:
     name: Cross-Platform Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
