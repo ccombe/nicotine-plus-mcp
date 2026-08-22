@@ -142,27 +142,12 @@ class NicotineEngine:
                 queued_downloads_count=0,
             )
 
-    async def search_and_rank(
+    async def _fetch_raw_search_results(
         self,
-        query: str,
-        filter_opts: SearchFilter | None = None,
-        timeout_seconds: float = 6.0,
-        max_results: int = 25,
-    ) -> list[SearchResultItem]:
-        """Performs a search through the desktop client and returns scored results."""
-        filter_opts = filter_opts or SearchFilter()
-
-        loop = asyncio.get_running_loop()
-        # Build bridge-level filter params from filter_opts
-        bridge_payload: dict[str, object] = {"query": query, "timeout": timeout_seconds}
-        if filter_opts.preferred_format:
-            bridge_payload["file_type"] = filter_opts.preferred_format.lower().lstrip(".")
-        if filter_opts.min_bitrate is not None:
-            bridge_payload["min_bitrate"] = filter_opts.min_bitrate
-        if filter_opts.require_free_slot:
-            bridge_payload["free_slot_only"] = True
-
-        # Request search from desktop client
+        loop: asyncio.AbstractEventLoop,
+        bridge_payload: dict[str, object],
+        timeout_seconds: float,
+    ) -> list[dict[str, Any]]:
         raw_results = await loop.run_in_executor(
             None,
             lambda: self._http_request(
@@ -172,7 +157,6 @@ class NicotineEngine:
                 timeout=timeout_seconds + 5.0,
             ),
         )
-
         if not raw_results:
             try:
                 gui_results = await loop.run_in_executor(
@@ -180,16 +164,42 @@ class NicotineEngine:
                     lambda: self._http_request("gui_searches", method="GET", timeout=3.0),
                 )
                 if isinstance(gui_results, list) and gui_results:
-                    raw_results = gui_results
+                    return gui_results
             except Exception:
                 pass
+        return raw_results if isinstance(raw_results, list) else []
 
+    @staticmethod
+    def _parse_search_items(raw_results: list[dict[str, Any]]) -> list[SearchResultItem]:
         items: list[SearchResultItem] = []
         for r in raw_results:
             try:
                 items.append(SearchResultItem(**r))
             except Exception:
                 continue
+        return items
+
+    async def search_and_rank(
+        self,
+        query: str,
+        filter_opts: SearchFilter | None = None,
+        timeout_seconds: float = 6.0,
+        max_results: int = 25,
+    ) -> list[SearchResultItem]:
+        """Performs a search through the desktop client and returns scored results."""
+        filter_opts = filter_opts or SearchFilter()
+        loop = asyncio.get_running_loop()
+
+        bridge_payload: dict[str, object] = {"query": query, "timeout": timeout_seconds}
+        if filter_opts.preferred_format:
+            bridge_payload["file_type"] = filter_opts.preferred_format.lower().lstrip(".")
+        if filter_opts.min_bitrate is not None:
+            bridge_payload["min_bitrate"] = filter_opts.min_bitrate
+        if filter_opts.require_free_slot:
+            bridge_payload["free_slot_only"] = True
+
+        raw_results = await self._fetch_raw_search_results(loop, bridge_payload, timeout_seconds)
+        items = self._parse_search_items(raw_results)
 
         my_user = None
         try:
@@ -255,6 +265,96 @@ class NicotineEngine:
         res = self._http_request("clear_finished", method="POST", data={}, timeout=4.0)
         return int(res.get("cleared_count", 0))
 
+    @staticmethod
+    def _check_skip_query(query: str, cleaned_query: str) -> str | None:
+        if not cleaned_query:
+            return "Empty or invalid query provided."
+        if is_placeholder_query(cleaned_query):
+            return f"Placeholder query '{query}' (e.g. unknown track in setlist) skipped."
+        return None
+
+    def _try_enqueue_candidate(
+        self, best: SearchResultItem, auto_queue: bool
+    ) -> tuple[bool, str | None]:
+        if not auto_queue:
+            return False, None
+        try:
+            self.enqueue_download(
+                user=best.user,
+                virtual_path=best.virtual_path,
+                size_bytes=best.size_bytes,
+                bitrate=best.bitrate_kbps,
+            )
+            return True, None
+        except Exception as err:
+            return False, str(err)
+
+    async def _process_single_query(
+        self,
+        query: str,
+        filter_opts: SearchFilter,
+        timeout_per_search: float,
+        auto_queue: bool,
+        min_bitrate_kbps: int | None,
+        preferred_format: str,
+    ) -> AutoDownloadSelection:
+        cleaned_query = (query or "").strip()
+        skip_reason = self._check_skip_query(query, cleaned_query)
+        if skip_reason:
+            return AutoDownloadSelection(
+                query=query,
+                matched=False,
+                selection_reason=skip_reason,
+                download_enqueued=False,
+            )
+
+        try:
+            ranked = await self.search_and_rank(
+                query=cleaned_query,
+                filter_opts=filter_opts,
+                timeout_seconds=timeout_per_search,
+                max_results=50,
+            )
+
+            my_user = None
+            try:
+                my_user = self.get_connection_status().username
+            except Exception:
+                pass
+
+            best, reason = select_best_candidate(
+                ranked,
+                min_bitrate=min_bitrate_kbps,
+                preferred_format=preferred_format,
+                exclude_user=my_user,
+                query=cleaned_query,
+            )
+            if best is None:
+                return AutoDownloadSelection(
+                    query=query,
+                    matched=False,
+                    selection_reason=reason,
+                    download_enqueued=False,
+                )
+
+            enqueued, error_msg = self._try_enqueue_candidate(best, auto_queue)
+            return AutoDownloadSelection(
+                query=query,
+                matched=True,
+                selected_file=best,
+                selection_reason=reason,
+                download_enqueued=enqueued,
+                error=error_msg,
+            )
+        except Exception as err:
+            return AutoDownloadSelection(
+                query=query,
+                matched=False,
+                selection_reason=f"Search failed: {err}",
+                download_enqueued=False,
+                error=str(err),
+            )
+
     async def auto_find_and_download(
         self,
         queries: list[str],
@@ -269,106 +369,23 @@ class NicotineEngine:
             preferred_format=preferred_format,
         )
 
-        # If a single multiline/delimited tracklist string was passed, expand it into tracks
         if len(queries) == 1 and any(
             marker in queries[0] for marker in ("\n", "](http", "http://", "https://")
         ):
             parsed_queries = clean_tracklist(queries[0])
         else:
-            # Clean each individual query item
             parsed_queries = [clean_track_query(q) if q.strip() else "" for q in queries]
 
         results: list[AutoDownloadSelection] = []
-
         for query in parsed_queries:
-            cleaned_query = (query or "").strip()
-            if not cleaned_query:
-                results.append(
-                    AutoDownloadSelection(
-                        query=query,
-                        matched=False,
-                        selection_reason="Empty or invalid query provided.",
-                        download_enqueued=False,
-                    )
-                )
-                continue
-
-            if is_placeholder_query(cleaned_query):
-                results.append(
-                    AutoDownloadSelection(
-                        query=query,
-                        matched=False,
-                        selection_reason=f"Placeholder query '{query}' (e.g. unknown track in setlist) skipped.",
-                        download_enqueued=False,
-                    )
-                )
-                continue
-
-            try:
-                ranked = await self.search_and_rank(
-                    query=cleaned_query,
-                    filter_opts=filter_opts,
-                    timeout_seconds=timeout_per_search,
-                    max_results=50,
-                )
-
-                my_user = None
-                try:
-                    my_user = self.get_connection_status().username
-                except Exception:
-                    pass
-
-                best, reason = select_best_candidate(
-                    ranked,
-                    min_bitrate=min_bitrate_kbps,
-                    preferred_format=preferred_format,
-                    exclude_user=my_user,
-                    query=cleaned_query,
-                )
-                if best is None:
-                    results.append(
-                        AutoDownloadSelection(
-                            query=query,
-                            matched=False,
-                            selection_reason=reason,
-                            download_enqueued=False,
-                        )
-                    )
-                    continue
-
-                enqueued = False
-                error_msg = None
-                if auto_queue:
-                    try:
-                        self.enqueue_download(
-                            user=best.user,
-                            virtual_path=best.virtual_path,
-                            size_bytes=best.size_bytes,
-                            bitrate=best.bitrate_kbps,
-                        )
-                        enqueued = True
-                    except Exception as err:
-                        error_msg = str(err)
-
-                results.append(
-                    AutoDownloadSelection(
-                        query=query,
-                        matched=True,
-                        selected_file=best,
-                        selection_reason=reason,
-                        download_enqueued=enqueued,
-                        error=error_msg,
-                    )
-                )
-            except Exception as err:
-                results.append(
-                    AutoDownloadSelection(
-                        query=query,
-                        matched=False,
-                        selection_reason=f"Search failed: {err}",
-                        download_enqueued=False,
-                        error=str(err),
-                    )
-                )
+            sel = await self._process_single_query(
+                query=query,
+                filter_opts=filter_opts,
+                timeout_per_search=timeout_per_search,
+                auto_queue=auto_queue,
+                min_bitrate_kbps=min_bitrate_kbps,
+                preferred_format=preferred_format,
+            )
+            results.append(sel)
 
         return results

@@ -29,52 +29,48 @@ def _is_wsl() -> bool:
 
 def _wsl_windows_plugins_dir() -> Path | None:
     """Locate the Windows Nicotine+ plugins dir from inside WSL via /mnt/c/."""
-    # Try every non-default user dir under /mnt/c/Users/
     users_root = Path("/mnt/c/Users")
     if not users_root.is_dir():
         return None
     skip = {"Default", "Default User", "Public", "All Users", "desktop.ini"}
-    for user_dir in sorted(users_root.iterdir()):
-        if user_dir.name in skip or not user_dir.is_dir():
-            continue
-        candidate = user_dir / "AppData" / "Roaming" / "nicotine" / "plugins"
-        # Prefer a dir that already has a nicotine data folder
-        nicotine_data = user_dir / "AppData" / "Roaming" / "nicotine"
-        if nicotine_data.is_dir():
-            return candidate
-    # Fallback: first non-skipped user dir
-    for user_dir in sorted(users_root.iterdir()):
-        if user_dir.name in skip or not user_dir.is_dir():
-            continue
-        return user_dir / "AppData" / "Roaming" / "nicotine" / "plugins"
-    return None
+    valid_users = [d for d in sorted(users_root.iterdir()) if d.is_dir() and d.name not in skip]
+    if not valid_users:
+        return None
+
+    for user_dir in valid_users:
+        if (user_dir / "AppData" / "Roaming" / "nicotine").is_dir():
+            return user_dir / "AppData" / "Roaming" / "nicotine" / "plugins"
+
+    return valid_users[0] / "AppData" / "Roaming" / "nicotine" / "plugins"
 
 
-def get_nicotine_plugins_dir() -> Path:
-    """Return the platform-appropriate Nicotine+ plugins directory."""
-    # WSL — install into the Windows host's Nicotine+ folder
-    if _is_wsl():
-        wsl_path = _wsl_windows_plugins_dir()
-        if wsl_path:
-            return wsl_path
-        # Fall through to Linux path if /mnt/c is not available
+def _get_windows_plugins_dir(home: Path) -> Path:
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        return Path(appdata) / "nicotine" / "plugins"
+    return home / "AppData" / "Roaming" / "nicotine" / "plugins"
 
-    home = Path.home()
 
-    if sys.platform == "win32":
-        appdata = os.environ.get("APPDATA")
-        if appdata:
-            return Path(appdata) / "nicotine" / "plugins"
-        return home / "AppData" / "Roaming" / "nicotine" / "plugins"
-
-    if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "nicotine" / "plugins"
-
-    # Linux — XDG_DATA_HOME or ~/.local/share
+def _get_linux_plugins_dir(home: Path) -> Path:
     xdg_data = os.environ.get("XDG_DATA_HOME")
     if xdg_data:
         return Path(xdg_data) / "nicotine" / "plugins"
     return home / ".local" / "share" / "nicotine" / "plugins"
+
+
+def get_nicotine_plugins_dir() -> Path:
+    """Return the platform-appropriate Nicotine+ plugins directory."""
+    if _is_wsl():
+        wsl_path = _wsl_windows_plugins_dir()
+        if wsl_path:
+            return wsl_path
+
+    home = Path.home()
+    if sys.platform == "win32":
+        return _get_windows_plugins_dir(home)
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "nicotine" / "plugins"
+    return _get_linux_plugins_dir(home)
 
 
 def install_plugin() -> Path:

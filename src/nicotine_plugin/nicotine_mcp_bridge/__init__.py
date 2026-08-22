@@ -20,6 +20,173 @@ from pynicotine.transfers import TransferStatus
 BRIDGE_PORT = 8088
 
 
+def _handle_bridge_post(
+    plugin_instance: Plugin, path: str, payload: dict[str, Any]
+) -> tuple[int, Any]:
+    if path == "/search":
+        min_br = payload.get("min_bitrate")
+        ftype = payload.get("file_type")
+        results = plugin_instance.perform_search(
+            query=payload.get("query", ""),
+            timeout=float(payload.get("timeout", 6.0)),
+            min_bitrate=int(min_br) if min_br is not None else None,
+            file_type=str(ftype).lower().lstrip(".") if ftype else None,
+            free_slot_only=bool(payload.get("free_slot_only", False)),
+        )
+        return 200, results
+    if path == "/download":
+        res = plugin_instance.enqueue_download(
+            payload.get("user", ""),
+            payload.get("virtual_path", ""),
+            int(payload.get("size", 0)),
+        )
+        return 200, res
+    if path == "/clear_finished":
+        count = plugin_instance.clear_finished_downloads()
+        return 200, {"success": True, "cleared_count": count}
+    return 404, {"error": "Not found"}
+
+
+def _create_bridge_request_handler(plugin_instance: Plugin) -> type[BaseHTTPRequestHandler]:
+    class BridgeHTTPRequestHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+        def _send_json(self, status_code: int, data: Any) -> None:
+            body = json.dumps(data).encode("utf-8")
+            self.send_response(status_code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _read_json(self) -> dict[str, Any]:
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length > 0:
+                    return json.loads(self.rfile.read(length).decode("utf-8"))
+            except Exception:
+                pass
+            return {}
+
+        def do_GET(self) -> None:
+            routes = {
+                "/status": plugin_instance.get_status,
+                "/downloads": plugin_instance.get_downloads,
+                "/gui_searches": plugin_instance.get_gui_search_results,
+                "/debug": plugin_instance.get_debug_info,
+            }
+            handler = routes.get(self.path)
+            if handler:
+                self._send_json(200, handler())
+            else:
+                self._send_json(404, {"error": "Not found"})
+
+        def do_POST(self) -> None:
+            code, data = _handle_bridge_post(plugin_instance, self.path, self._read_json())
+            self._send_json(code, data)
+
+    return BridgeHTTPRequestHandler
+
+
+def _parse_file_attributes(
+    fileinfo: Any,
+) -> tuple[str, int, int | None, bool | None, int | None, int | None, int | None] | None:
+    if isinstance(fileinfo, (list, tuple)):
+        if len(fileinfo) >= 5:
+            _code, vpath, size, _ext, attrs = fileinfo[:5]
+            if attrs is not None:
+                return (
+                    str(vpath),
+                    int(size),
+                    getattr(attrs, "bitrate", None),
+                    getattr(attrs, "vbr", None),
+                    getattr(attrs, "length", None),
+                    getattr(attrs, "sample_rate", None),
+                    getattr(attrs, "bit_depth", None),
+                )
+            return str(vpath), int(size), None, None, None, None, None
+        if len(fileinfo) == 4:
+            vpath, size, quality, duration = fileinfo
+            bitrate = is_vbr = sample_rate = bit_depth = None
+            if quality is not None and isinstance(quality, (list, tuple)):
+                bitrate = quality[0] if len(quality) > 0 else None
+                is_vbr = quality[1] if len(quality) > 1 else None
+                sample_rate = quality[2] if len(quality) > 2 else None
+                bit_depth = quality[3] if len(quality) > 3 else None
+            return (
+                str(vpath),
+                int(size),
+                bitrate,
+                is_vbr,
+                duration,
+                sample_rate,
+                bit_depth,
+            )
+        return None
+
+    vpath = getattr(fileinfo, "path", getattr(fileinfo, "virtual_path", ""))
+    size = getattr(fileinfo, "size", 0)
+    return str(vpath), int(size), None, None, None, None, None
+
+
+def _parse_single_file_response(
+    fileinfo: Any,
+    user: str,
+    free_slots: bool,
+    upload_speed: int,
+    queue_pos: int,
+) -> dict[str, Any] | None:
+    try:
+        attrs = _parse_file_attributes(fileinfo)
+        if not attrs:
+            return None
+        vpath, size, bitrate, is_vbr, duration, sample_rate, bit_depth = attrs
+        norm_vpath = str(vpath).replace("/", "\\")
+        filename = norm_vpath.rpartition("\\")[2] or norm_vpath
+        folder = norm_vpath.rpartition("\\")[0]
+        ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+
+        return {
+            "user": user,
+            "virtual_path": str(vpath),
+            "filename": filename,
+            "folder": folder,
+            "size_bytes": int(size),
+            "extension": ext,
+            "bitrate_kbps": int(bitrate) if bitrate is not None else None,
+            "is_vbr": bool(is_vbr) if is_vbr is not None else None,
+            "duration_seconds": int(duration) if duration is not None else None,
+            "sample_rate_hz": int(sample_rate) if sample_rate is not None else None,
+            "bit_depth": int(bit_depth) if bit_depth is not None else None,
+            "has_free_slot": free_slots,
+            "queue_position": queue_pos,
+            "upload_speed_bps": upload_speed,
+            "is_online": True,
+        }
+    except Exception:
+        return None
+
+
+def _filter_collected_item(
+    item: dict[str, Any],
+    file_type: str | None,
+    free_slot_only: bool,
+    min_bitrate: int | None,
+) -> bool:
+    ext = item.get("extension", "").lower()
+    if file_type and ext != file_type.lower():
+        return False
+    if free_slot_only and not (item.get("has_free_slot") or item.get("queue_position") == 0):
+        return False
+    if min_bitrate is not None and ext != "flac":
+        br = item.get("bitrate_kbps")
+        if br is not None and br < min_bitrate:
+            return False
+    return True
+
+
 class Plugin(BasePlugin):
     """Nicotine+ Desktop Plugin exposing a local REST API on 127.0.0.1:8088."""
 
@@ -29,86 +196,20 @@ class Plugin(BasePlugin):
         self._server_thread: threading.Thread | None = None
         self._search_listeners: list[Any] = []
         self._search_lock = threading.Lock()
+        self._recent_results: list[dict[str, Any]] = []
 
     def init(self) -> None:
-        """Called when plugin is loaded into Nicotine+."""
         events.connect("file-search-response", self._on_file_search_response)
         self._start_server()
 
     def disable(self) -> None:
-        """Called when plugin is unloaded or disabled."""
         events.disconnect("file-search-response", self._on_file_search_response)
         self._stop_server()
 
     def _start_server(self) -> None:
-        plugin_instance = self
-
-        class BridgeHTTPRequestHandler(BaseHTTPRequestHandler):
-            def log_message(self, format: str, *args: Any) -> None:
-                pass  # Suppress console spam
-
-            def _send_json(self, status_code: int, data: Any) -> None:
-                body = json.dumps(data).encode("utf-8")
-                self.send_response(status_code)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(body)
-
-            def _read_json(self) -> dict[str, Any]:
-                try:
-                    length = int(self.headers.get("Content-Length", 0))
-                    if length > 0:
-                        return json.loads(self.rfile.read(length).decode("utf-8"))
-                except Exception:
-                    pass
-                return {}
-
-            def do_GET(self) -> None:
-                if self.path == "/status":
-                    self._send_json(200, plugin_instance.get_status())
-                elif self.path == "/downloads":
-                    self._send_json(200, plugin_instance.get_downloads())
-                elif self.path == "/gui_searches":
-                    self._send_json(200, plugin_instance.get_gui_search_results())
-                elif self.path == "/debug":
-                    self._send_json(200, plugin_instance.get_debug_info())
-                else:
-                    self._send_json(404, {"error": "Not found"})
-
-            def do_POST(self) -> None:
-                if self.path == "/search":
-                    payload = self._read_json()
-                    query = payload.get("query", "")
-                    timeout = float(payload.get("timeout", 6.0))
-                    # Nicotine+-style result filters applied during collection
-                    min_bitrate = payload.get("min_bitrate")  # int, kbps, e.g. 320
-                    file_type = payload.get("file_type")  # str, e.g. "mp3" or "flac"
-                    free_slot_only = bool(payload.get("free_slot_only", False))
-                    results = plugin_instance.perform_search(
-                        query,
-                        timeout=timeout,
-                        min_bitrate=int(min_bitrate) if min_bitrate is not None else None,
-                        file_type=str(file_type).lower().lstrip(".") if file_type else None,
-                        free_slot_only=free_slot_only,
-                    )
-                    self._send_json(200, results)
-                elif self.path == "/download":
-                    payload = self._read_json()
-                    user = payload.get("user", "")
-                    virtual_path = payload.get("virtual_path", "")
-                    size = int(payload.get("size", 0))
-                    res = plugin_instance.enqueue_download(user, virtual_path, size)
-                    self._send_json(200, res)
-                elif self.path == "/clear_finished":
-                    count = plugin_instance.clear_finished_downloads()
-                    self._send_json(200, {"success": True, "cleared_count": count})
-                else:
-                    self._send_json(404, {"error": "Not found"})
-
+        handler_class = _create_bridge_request_handler(self)
         try:
-            self._server = HTTPServer(("0.0.0.0", BRIDGE_PORT), BridgeHTTPRequestHandler)
+            self._server = HTTPServer(("0.0.0.0", BRIDGE_PORT), handler_class)
             self._server_thread = threading.Thread(
                 target=self._server.serve_forever, name="NicotineMCPBridgeHTTP", daemon=True
             )
@@ -131,6 +232,9 @@ class Plugin(BasePlugin):
             return
 
         user = str(getattr(msg, "username", "") or getattr(msg, "search_username", "") or "")
+        if self.core.users.statuses.get(user) == UserStatus.OFFLINE:
+            return
+
         free_slots = bool(getattr(msg, "freeulslots", False))
         upload_speed = int(getattr(msg, "ulspeed", 0) or 0)
         in_queue = int(getattr(msg, "inqueue", 0) or 0)
@@ -138,65 +242,14 @@ class Plugin(BasePlugin):
 
         items = []
         for fileinfo in file_list:
-            try:
-                bitrate = is_vbr = sample_rate = bit_depth = duration = None
-                if isinstance(fileinfo, (list, tuple)):
-                    if len(fileinfo) >= 5:
-                        # (code, name, size, ext, attrs)
-                        _code, virtual_path, size, ext, attrs = fileinfo[:5]
-                        if attrs is not None:
-                            bitrate = getattr(attrs, "bitrate", None)
-                            duration = getattr(attrs, "length", None)
-                            is_vbr = getattr(attrs, "vbr", None)
-                            sample_rate = getattr(attrs, "sample_rate", None)
-                            bit_depth = getattr(attrs, "bit_depth", None)
-                    elif len(fileinfo) == 4:
-                        virtual_path, size, quality, duration = fileinfo
-                        if quality is not None and isinstance(quality, (list, tuple)):
-                            bitrate = quality[0] if len(quality) > 0 else None
-                            is_vbr = quality[1] if len(quality) > 1 else None
-                            sample_rate = quality[2] if len(quality) > 2 else None
-                            bit_depth = quality[3] if len(quality) > 3 else None
-                    else:
-                        continue
-                else:
-                    virtual_path = getattr(fileinfo, "path", getattr(fileinfo, "virtual_path", ""))
-                    size = getattr(fileinfo, "size", 0)
-
-                norm_vpath = str(virtual_path).replace("/", "\\")
-                filename = norm_vpath.rpartition("\\")[2] or norm_vpath
-                folder = norm_vpath.rpartition("\\")[0]
-                ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-
-                # Check if user is known to be offline; if offline skip immediately
-                user_status = self.core.users.statuses.get(user)
-                if user_status == UserStatus.OFFLINE:
-                    continue
-
-                item = {
-                    "user": user,
-                    "virtual_path": str(virtual_path),
-                    "filename": filename,
-                    "folder": folder,
-                    "size_bytes": int(size),
-                    "extension": ext,
-                    "bitrate_kbps": int(bitrate) if bitrate is not None else None,
-                    "is_vbr": bool(is_vbr) if is_vbr is not None else None,
-                    "duration_seconds": int(duration) if duration is not None else None,
-                    "sample_rate_hz": int(sample_rate) if sample_rate is not None else None,
-                    "bit_depth": int(bit_depth) if bit_depth is not None else None,
-                    "has_free_slot": free_slots,
-                    "queue_position": queue_pos,
-                    "upload_speed_bps": upload_speed,
-                    "is_online": True,
-                }
+            item = _parse_single_file_response(fileinfo, user, free_slots, upload_speed, queue_pos)
+            if item:
                 items.append(item)
-            except Exception:
-                continue
+
+        if not items:
+            return
 
         with self._search_lock:
-            if not hasattr(self, "_recent_results"):
-                self._recent_results = []
             self._recent_results.extend(items)
             if len(self._recent_results) > 2000:
                 self._recent_results = self._recent_results[-2000:]
@@ -237,7 +290,7 @@ class Plugin(BasePlugin):
         }
 
     def get_debug_info(self) -> dict[str, Any]:
-        info: dict[str, Any] = {
+        return {
             "recent_results_count": len(getattr(self, "_recent_results", [])),
             "search_listeners_count": len(getattr(self, "_search_listeners", [])),
             "core_searches": (
@@ -248,193 +301,110 @@ class Plugin(BasePlugin):
                 else []
             ),
         }
-        try:
-            import importlib
-
-            gtk_app_mod = importlib.import_module("pynicotine.gtkgui.application")
-            application = getattr(gtk_app_mod, "application", None)
-            if application and hasattr(application, "window"):
-                info["has_window"] = True
-                if hasattr(application.window, "search"):
-                    search_ui = application.window.search
-                    searches = getattr(search_ui, "searches", {})
-                    info["gui_search_tokens"] = list(searches.keys())
-                    tab_info = []
-                    for t, tab in searches.items():
-                        all_data = getattr(tab, "all_data", None)
-                        tab_info.append(
-                            {"token": t, "results_count": len(all_data) if all_data else 0}
-                        )
-                    info["gui_tabs"] = tab_info
-        except Exception as e:
-            info["gui_error"] = str(e)
-        return info
 
     def get_downloads(self) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
         if not self.core.downloads or not hasattr(self.core.downloads, "transfers"):
-            return []
+            return results
 
-        results = []
-        for transfer in list(self.core.downloads.transfers.values()):
-            try:
-                user = str(getattr(transfer, "username", getattr(transfer, "user", "")) or "")
-                vpath = str(getattr(transfer, "virtual_path", "") or "")
-                filename = vpath.replace("/", "\\").rpartition("\\")[2] or vpath
-                size = int(getattr(transfer, "size", 0) or 0)
-                current = int(getattr(transfer, "current_byte_offset", 0) or 0)
-                speed = int(getattr(transfer, "speed", 0) or 0)
-                queue_pos = int(getattr(transfer, "queue_position", 0) or 0)
-                raw_status = str(getattr(transfer, "status", ""))
+        status_mapping = {
+            TransferStatus.DOWNLOADING: "DOWNLOADING",
+            TransferStatus.QUEUED: "QUEUED",
+            TransferStatus.FINISHED: "FINISHED",
+            TransferStatus.PAUSED: "PAUSED",
+            TransferStatus.GETTING_STATUS: "GETTING_STATUS",
+            TransferStatus.INITIALIZING: "INITIALIZING",
+            TransferStatus.WAITING: "WAITING",
+            TransferStatus.ESTABLISHING: "ESTABLISHING",
+            TransferStatus.CANCELLED: "CANCELLED",
+            TransferStatus.FAILED: "FAILED",
+            TransferStatus.ABORTED: "ABORTED",
+            TransferStatus.DISCONNECTED: "DISCONNECTED",
+            TransferStatus.REJECTED: "REJECTED",
+        }
 
-                status_lower = raw_status.lower()
-                if "transferring" in status_lower or "downloading" in status_lower:
-                    st = "DOWNLOADING"
-                elif "finished" in status_lower or "complete" in status_lower:
-                    st = "FINISHED"
-                elif "getting status" in status_lower:
-                    st = "GETTING_STATUS"
-                elif "paused" in status_lower:
-                    st = "PAUSED"
-                elif any(
-                    term in status_lower
-                    for term in (
-                        "closed",
-                        "timeout",
-                        "error",
-                        "logged off",
-                        "failed",
-                        "not shared",
-                        "denied",
-                        "cancelled",
-                        "filtered",
-                    )
-                ):
-                    st = "FAILED"
-                else:
-                    st = "QUEUED"
+        try:
+            for transfer in list(self.core.downloads.transfers.values()):
+                status_raw = getattr(transfer, "status", None)
+                status_str = status_mapping.get(status_raw, "QUEUED")
+                progress = getattr(transfer, "percent", 0.0)
+                bytes_transferred = getattr(transfer, "current_byte_offset", 0)
+                speed = getattr(transfer, "speed", 0)
+                queue_pos = getattr(transfer, "queue_position", 0)
+                fn = getattr(transfer, "filename", "") or ""
+                vpath = getattr(transfer, "virtual_path", "") or fn
+                user = getattr(transfer, "username", getattr(transfer, "user", "")) or ""
+                destination = getattr(transfer, "real_path", "") or ""
 
-                pct = (current / size * 100.0) if size > 0 else (100.0 if st == "FINISHED" else 0.0)
+                reason_str = str(getattr(transfer, "reason", "") or "").lower()
+                status_raw_str = str(status_raw).lower() if status_raw else ""
+                failed_indicators = (
+                    "not shared",
+                    "denied",
+                    "closed",
+                    "timeout",
+                    "cancel",
+                    "error",
+                    "fail",
+                )
+                if any(ind in reason_str or ind in status_raw_str for ind in failed_indicators):
+                    status_str = "FAILED"
 
                 results.append(
                     {
                         "id": f"{user}:{vpath}",
                         "user": user,
-                        "filename": filename,
+                        "filename": fn,
                         "virtual_path": vpath,
-                        "size_bytes": size,
-                        "current_bytes": current,
-                        "progress_percent": round(pct, 1),
+                        "destination_path": destination,
+                        "size_bytes": getattr(transfer, "size", 0),
+                        "current_bytes": bytes_transferred,
+                        "progress_percent": round(progress, 2) if progress else 0.0,
                         "speed_bps": speed,
-                        "queue_position": queue_pos,
-                        "status": st,
+                        "queue_position": queue_pos if queue_pos else 0,
+                        "status": status_str,
                     }
                 )
-            except Exception:
-                continue
+        except Exception:
+            pass
+
         return results
 
     def get_gui_search_results(self) -> list[dict[str, Any]]:
-        """Extracts search results from all_data in open search tabs in the Nicotine+ GUI."""
-        results = []
+        results: list[dict[str, Any]] = []
         try:
             import importlib
 
             gtk_app_mod = importlib.import_module("pynicotine.gtkgui.application")
-            application = getattr(gtk_app_mod, "application", None)
-            if (
-                application
-                and hasattr(application, "window")
-                and hasattr(application.window, "search")
-            ):
-                search_ui = application.window.search
-                searches_dict = getattr(search_ui, "searches", {})
-                for _token, tab in searches_dict.items():
-                    all_data = getattr(tab, "all_data", None)
-                    if all_data:
-                        for row in all_data:
-                            try:
-                                # row is typically a list/tuple or object:
-                                # [user, vpath, size, ext, bitrate, is_vbr, speed, inqueue, free_slots, ...]
-                                if isinstance(row, (list, tuple)):
-                                    user = str(row[0]) if len(row) > 0 else ""
-                                    vpath = str(row[1]) if len(row) > 1 else ""
-                                    size = (
-                                        int(row[2])
-                                        if len(row) > 2 and isinstance(row[2], (int, float))
-                                        else 0
-                                    )
-                                    ext = str(row[3]) if len(row) > 3 else ""
-                                    bitrate = (
-                                        int(row[4])
-                                        if len(row) > 4 and isinstance(row[4], (int, float))
-                                        else None
-                                    )
-                                    speed = (
-                                        int(row[6])
-                                        if len(row) > 6 and isinstance(row[6], (int, float))
-                                        else 0
-                                    )
-                                    inqueue = (
-                                        int(row[7])
-                                        if len(row) > 7 and isinstance(row[7], (int, float))
-                                        else 0
-                                    )
-                                    free_slot = bool(row[8]) if len(row) > 8 else (inqueue == 0)
-                                else:
-                                    user = str(getattr(row, "user", getattr(row, "username", "")))
-                                    vpath = str(
-                                        getattr(
-                                            row,
-                                            "virtual_path",
-                                            getattr(row, "path", getattr(row, "file_path", "")),
-                                        )
-                                    )
-                                    size = int(
-                                        getattr(row, "size", getattr(row, "size_bytes", 0)) or 0
-                                    )
-                                    speed = int(
-                                        getattr(row, "speed", getattr(row, "ulspeed", 0)) or 0
-                                    )
-                                    inqueue = int(
-                                        getattr(row, "inqueue", getattr(row, "queue_position", 0))
-                                        or 0
-                                    )
-                                    free_slot = bool(
-                                        getattr(
-                                            row,
-                                            "free_slots",
-                                            getattr(row, "has_free_slot", inqueue == 0),
-                                        )
-                                    )
-                                    bitrate = getattr(
-                                        row, "bitrate", getattr(row, "bitrate_kbps", None)
-                                    )
+            app = getattr(gtk_app_mod, "application", None)
+            if not app or not hasattr(app, "window") or not app.window:
+                return results
 
-                                norm_vpath = vpath.replace("/", "\\")
-                                filename = norm_vpath.rpartition("\\")[2] or norm_vpath
-                                folder = norm_vpath.rpartition("\\")[0]
-                                ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+            search_frame = getattr(app.window, "search", None)
+            if not search_frame or not hasattr(search_frame, "searches"):
+                return results
 
-                                results.append(
-                                    {
-                                        "user": user,
-                                        "virtual_path": vpath,
-                                        "filename": filename,
-                                        "folder": folder,
-                                        "size_bytes": size,
-                                        "extension": ext,
-                                        "bitrate_kbps": int(bitrate)
-                                        if bitrate is not None
-                                        else None,
-                                        "has_free_slot": free_slot,
-                                        "queue_position": 0
-                                        if free_slot
-                                        else (inqueue if inqueue > 0 else 1),
-                                        "upload_speed_bps": speed,
-                                    }
-                                )
-                            except Exception:
-                                continue
+            for _search_id, tab in list(search_frame.searches.items()):
+                model = getattr(tab, "model", None)
+                if not model:
+                    continue
+                for row in model:
+                    try:
+                        results.append(
+                            {
+                                "user": str(row[0]),
+                                "virtual_path": str(row[1]),
+                                "filename": str(row[1]).replace("/", "\\").rpartition("\\")[2],
+                                "size_bytes": int(row[2]),
+                                "extension": str(row[3]).lower(),
+                                "bitrate_kbps": int(row[4]) if row[4] else None,
+                                "has_free_slot": bool(row[5]),
+                                "queue_position": 0 if bool(row[5]) else int(row[6] or 1),
+                                "upload_speed_bps": int(row[7] or 0),
+                            }
+                        )
+                    except Exception:
+                        continue
         except Exception:
             pass
         return results
@@ -447,38 +417,19 @@ class Plugin(BasePlugin):
         file_type: str | None = None,
         free_slot_only: bool = False,
     ) -> list[dict[str, Any]]:
-        """Trigger a Nicotine+ search and collect peer results.
-
-        Inline filters (applied per-result as responses arrive):
-        - min_bitrate: drop results with known bitrate below this threshold
-        - file_type: restrict to this extension (e.g. "mp3", "flac")
-        - free_slot_only: drop results where the peer has no free upload slot
-        """
         collected: list[dict[str, Any]] = []
 
-        def _passes_filters(item: dict[str, Any]) -> bool:
-            ext = item.get("extension", "").lower()
-            if file_type and ext != file_type.lower():
-                return False
-            if free_slot_only and not (
-                item.get("has_free_slot") or item.get("queue_position") == 0
-            ):
-                return False
-            if min_bitrate is not None:
-                br = item.get("bitrate_kbps")
-                # Only enforce bitrate for lossy; skip for flac (bitrate may be None)
-                if ext != "flac" and br is not None and br < min_bitrate:
-                    return False
-            return True
-
         def on_results(items: list[dict[str, Any]]) -> None:
-            collected.extend(item for item in items if _passes_filters(item))
+            collected.extend(
+                item
+                for item in items
+                if _filter_collected_item(item, file_type, free_slot_only, min_bitrate)
+            )
 
         with self._search_lock:
             self._search_listeners.append(on_results)
 
         try:
-            # Trigger search in Nicotine+ core safely on main GTK thread
             if hasattr(events, "invoke_main_thread"):
                 events.invoke_main_thread(
                     self.core.search.do_search, query, "global", None, None, False
@@ -497,12 +448,15 @@ class Plugin(BasePlugin):
         if not collected:
             gui_res = self.get_gui_search_results()
             if gui_res:
-                collected = [r for r in gui_res if _passes_filters(r)]
+                collected = [
+                    r
+                    for r in gui_res
+                    if _filter_collected_item(r, file_type, free_slot_only, min_bitrate)
+                ]
 
         return collected
 
     def enqueue_download(self, user: str, virtual_path: str, size: int = 0) -> dict[str, Any]:
-        # Refuse to enqueue from a known-offline user
         user_status = self.core.users.statuses.get(user)
         if user_status == UserStatus.OFFLINE:
             return {

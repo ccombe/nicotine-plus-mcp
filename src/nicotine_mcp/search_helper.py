@@ -171,6 +171,44 @@ def score_search_result(
     return round(score, 2)
 
 
+def _passes_user_status(item: SearchResultItem, exclude_user: str | None) -> bool:
+    if item.is_private or not item.is_online:
+        return False
+    if exclude_user and item.user.strip().lower() == exclude_user.strip().lower():
+        return False
+    return True
+
+
+def _passes_extension(ext: str, pref_fmt: str | None) -> bool:
+    if ext not in {"mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"}:
+        return False
+    if pref_fmt in {"mp3", "flac"} and ext not in {"mp3", "flac"}:
+        return False
+    return True
+
+
+def _passes_queue(item: SearchResultItem, max_q: int | None, req_free: bool) -> bool:
+    if req_free and not (item.has_free_slot and item.queue_position == 0):
+        return False
+    if max_q is not None and item.queue_position > max_q:
+        return False
+    return True
+
+
+def _passes_bitrate(
+    item: SearchResultItem,
+    ext: str,
+    min_br: int | None,
+    max_br: int | None,
+) -> bool:
+    if ext != "flac" and item.bitrate_kbps is not None:
+        if min_br is not None and item.bitrate_kbps < min_br:
+            return False
+        if max_br is not None and item.bitrate_kbps > max_br:
+            return False
+    return True
+
+
 def _item_passes_filters(
     item: SearchResultItem,
     pref_fmt: str | None,
@@ -180,26 +218,14 @@ def _item_passes_filters(
     req_free: bool,
     exclude_user: str | None,
 ) -> bool:
-    if item.is_private or not item.is_online:
+    if not _passes_user_status(item, exclude_user):
         return False
-    if exclude_user and item.user.strip().lower() == exclude_user.strip().lower():
-        return False
-
     ext = item.extension.lower()
-    if ext not in {"mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"}:
+    if not _passes_extension(ext, pref_fmt):
         return False
-    if pref_fmt in {"mp3", "flac"} and ext not in {"mp3", "flac"}:
+    if not _passes_queue(item, max_q, req_free):
         return False
-    if req_free and not (item.has_free_slot and item.queue_position == 0):
-        return False
-    if max_q is not None and item.queue_position > max_q:
-        return False
-    if ext != "flac" and item.bitrate_kbps is not None:
-        if min_br is not None and item.bitrate_kbps < min_br:
-            return False
-        if max_br is not None and item.bitrate_kbps > max_br:
-            return False
-    return True
+    return _passes_bitrate(item, ext, min_br, max_br)
 
 
 def filter_and_rank_results(
