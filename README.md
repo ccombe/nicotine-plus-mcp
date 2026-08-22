@@ -119,51 +119,60 @@ classDiagram
 
 - **Nicotine+** ≥ 3.3 installed, running, and logged in to Soulseek
   - Download: <https://nicotine-plus.org>
-- **Python** ≥ 3.11 (if running via `uvx` / `pip`), or **Zero host prerequisites** if using the standalone release binary.
+- **Zero prerequisites** if using the standalone release executable (`nicotine-mcp.exe` / `nicotine-mcp`), or **Python** ≥ 3.11 if installing via `uvx` / `pip`.
 
 ---
 
 ## 🚀 Quick Start & Installation
 
-### Option A: Standalone Executable (Recommended, Zero Prerequisites)
+### Option A: Standalone Executable (Recommended, No Python Required)
 
-Download the standalone single binary from the [GitHub Releases](https://github.com/ccombe/nicotine-plus-mcp/releases) page:
+Download the latest pre-compiled single binary for your operating system from [GitHub Releases](https://github.com/ccombe/nicotine-plus-mcp/releases/latest):
 
-```bash
-# 1. Run the built-in diagnostic and auto-installer
-./nicotine-mcp doctor
-./nicotine-mcp install-plugin
+- **Windows**: Download [`nicotine-mcp.exe`](https://github.com/ccombe/nicotine-plus-mcp/releases/latest)
+- **Linux (x86_64)**: Download [`nicotine-mcp`](https://github.com/ccombe/nicotine-plus-mcp/releases/latest)
+- **macOS**: Download [`nicotine-mcp`](https://github.com/ccombe/nicotine-plus-mcp/releases/latest)
 
-# 2. Get ready-to-paste MCP config snippet for your AI client
-./nicotine-mcp snippet
-```
+---
 
 ### Option B: via `uvx` or `pip`
 
 ```bash
-# Install tool via uv
-uv tool install nicotine-plus-mcp
+# Run directly without installing (requires uv)
+uvx --from nicotine-plus-mcp nicotine-mcp
 
-# Or install via pip
+# Or install globally
 pip install nicotine-plus-mcp
+# or: uv tool install nicotine-plus-mcp
 
-# Run the automatic plugin installer
+# Install the bridge plugin into Nicotine+
 nicotine-install-plugin
 ```
 
 ---
 
-## 🔌 One-Click Plugin Installation
+## 🔌 One-Click Plugin Installation & Diagnostics
 
-The plugin installer auto-detects your operating system (including WSL paths to Windows) and configures the Nicotine+ roaming directories:
+The plugin installer automatically discovers your Nicotine+ configuration folder, copies the bridge plugin, and enables it:
 
-```bash
-nicotine-mcp install-plugin
-# or: nicotine-install-plugin
+### Windows (PowerShell / Command Prompt)
+
+```powershell
+.\nicotine-mcp.exe doctor
+.\nicotine-mcp.exe install-plugin
 ```
 
-| OS / Environment | Plugin Destination Path |
-|---|---|
+### macOS / Linux / WSL (Terminal)
+
+```bash
+./nicotine-mcp doctor
+./nicotine-mcp install-plugin
+```
+
+### Target Plugin Directories Detected per OS
+
+| OS / Environment | Auto-Detected Plugin Path |
+| --- | --- |
 | **Windows (native)** | `%APPDATA%\nicotine\plugins\nicotine_mcp_bridge\` |
 | **WSL (Windows subsystem)** | `/mnt/c/Users/<user>/AppData/Roaming/nicotine/plugins/nicotine_mcp_bridge/` |
 | **macOS** | `~/Library/Application Support/nicotine/plugins/nicotine_mcp_bridge/` |
@@ -173,9 +182,35 @@ nicotine-mcp install-plugin
 
 ## 🛠️ MCP Client Configuration
 
-### Claude Desktop / Claude Code / Cursor
+You can generate the exact JSON configuration for your system anytime by running `nicotine-mcp snippet` (or `.\nicotine-mcp.exe snippet`).
 
-Add to your `claude_desktop_config.json` (or `cursor.json`):
+### Claude Desktop (`claude_desktop_config.json`)
+
+#### Windows (Standalone `.exe`)
+
+```json
+{
+  "mcpServers": {
+    "nicotine-plus": {
+      "command": "C:\\Users\\<YourUsername>\\Downloads\\nicotine-mcp.exe"
+    }
+  }
+}
+```
+
+#### macOS / Linux (Standalone binary)
+
+```json
+{
+  "mcpServers": {
+    "nicotine-plus": {
+      "command": "/usr/local/bin/nicotine-mcp"
+    }
+  }
+}
+```
+
+#### Via `uvx` (All Platforms)
 
 ```json
 {
@@ -188,24 +223,26 @@ Add to your `claude_desktop_config.json` (or `cursor.json`):
 }
 ```
 
-Or when using the standalone binary directly:
+#### WSL Environment (Agent running in WSL, Nicotine+ running on Windows Host)
 
 ```json
 {
   "mcpServers": {
     "nicotine-plus": {
-      "command": "/path/to/nicotine-mcp"
+      "command": "/home/<user>/.local/bin/nicotine-mcp"
     }
   }
 }
 ```
+
+*(The bridge automatically resolves the Windows host gateway IP over WSL.)*
 
 ---
 
 ## 🧰 Available MCP Tools
 
 | Tool | Description |
-|---|---|
+| --- | --- |
 | `get_connection_status` | Check client connection, username, speed, and download folder |
 | `search_tracks` | Search Soulseek with bitrate, format, and free upload slot filters |
 | `auto_find_and_download` | Heuristic search and automated multi-pass download for a list of tracks |
