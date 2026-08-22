@@ -24,8 +24,22 @@ def sync() -> None:
 
 
 def lint() -> None:
-    run_command(["uv", "run", "--locked", "ruff", "check", "src/nicotine_mcp", "tests"])
-    run_command(["uv", "run", "--locked", "ruff", "format", "--check", "src/nicotine_mcp", "tests"])
+    run_command(
+        ["uv", "run", "--locked", "ruff", "check", "src/nicotine_mcp", "src/nicotine_plugin", "tests"]
+    )
+    run_command(
+        [
+            "uv",
+            "run",
+            "--locked",
+            "ruff",
+            "format",
+            "--check",
+            "src/nicotine_mcp",
+            "src/nicotine_plugin",
+            "tests",
+        ]
+    )
     run_command(["uv", "run", "--locked", "ty", "check", "src/nicotine_mcp", "tests"])
     run_command(["uv", "run", "--locked", "pip-audit"])
     run_command(["uv", "build"])

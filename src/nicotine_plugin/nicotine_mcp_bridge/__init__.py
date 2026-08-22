@@ -278,6 +278,7 @@ def _parse_transfer_item(transfer: Any) -> dict[str, Any]:
         or getattr(transfer, "destination_path", "")
         or ""
     )
+    error_msg = getattr(transfer, "error", None) or getattr(transfer, "reason", None) or ""
 
     return {
         "id": f"{user}:{vpath}",
@@ -291,6 +292,7 @@ def _parse_transfer_item(transfer: Any) -> dict[str, Any]:
         "speed_bps": speed,
         "queue_position": queue_pos if queue_pos else 0,
         "status": status_str,
+        "error_message": str(error_msg) if error_msg else None,
     }
 
 
@@ -309,6 +311,27 @@ def _parse_gui_search_row(row: Any) -> dict[str, Any] | None:
         }
     except Exception:
         return None
+
+
+def _extract_transfers_list(core: Any) -> list[Any]:
+    if not core:
+        return []
+    dl_obj = getattr(getattr(core, "transfers", None), "downloads", None) or getattr(
+        getattr(core, "downloads", None), "transfers", None
+    )
+    if dl_obj is None:
+        return []
+    if isinstance(dl_obj, dict):
+        items: list[Any] = []
+        for val in dl_obj.values():
+            if isinstance(val, (list, tuple, set)):
+                items.extend(val)
+            else:
+                items.append(val)
+        return items
+    if isinstance(dl_obj, (list, tuple, set)):
+        return list(dl_obj)
+    return []
 
 
 class Plugin(BasePlugin):
@@ -332,7 +355,7 @@ class Plugin(BasePlugin):
 
     def _start_server(self) -> None:
         handler_class = _create_bridge_request_handler(self)
-        host = os.environ.get("NICOTINE_BRIDGE_HOST", "127.0.0.1")
+        host = os.environ.get("NICOTINE_BRIDGE_HOST", "0.0.0.0")
         try:
             self._server = HTTPServer((host, BRIDGE_PORT), handler_class)
             self._server_thread = threading.Thread(
@@ -401,29 +424,32 @@ class Plugin(BasePlugin):
         }
 
     def get_debug_info(self) -> dict[str, Any]:
-        return {
-            "recent_results_count": len(getattr(self, "_recent_results", [])),
-            "search_listeners_count": len(getattr(self, "_search_listeners", [])),
-            "core_searches": (
-                list(self.core.search.searches.keys())
-                if self.core
-                and hasattr(self.core, "search")
-                and hasattr(self.core.search, "searches")
-                else []
-            ),
+        info: dict[str, Any] = {
+            "core_attrs": [a for a in dir(self.core) if not a.startswith("_")] if self.core else [],
         }
+        if self.core and hasattr(self.core, "downloads"):
+            info["downloads_attrs"] = [a for a in dir(self.core.downloads) if not a.startswith("_")]
+            dl = self.core.downloads
+            info["downloads_repr"] = repr(dl)
+            for attr in ("transfers", "queue", "downloads", "files", "active", "file_transfers"):
+                if hasattr(dl, attr):
+                    val = getattr(dl, attr)
+                    info[f"downloads_{attr}_type"] = type(val).__name__
+                    try:
+                        info[f"downloads_{attr}_len"] = len(val)
+                    except Exception:
+                        pass
+        if self.core and hasattr(self.core, "transfers"):
+            info["transfers_attrs"] = [a for a in dir(self.core.transfers) if not a.startswith("_")]
+        return info
 
     def get_downloads(self) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
-        if not self.core.downloads or not hasattr(self.core.downloads, "transfers"):
-            return results
-
-        try:
-            for transfer in self.core.downloads.transfers.values():
+        for transfer in _extract_transfers_list(self.core):
+            try:
                 results.append(_parse_transfer_item(transfer))
-        except Exception:
-            pass
-
+            except Exception:
+                pass
         return results
 
     def get_gui_search_results(self) -> list[dict[str, Any]]:

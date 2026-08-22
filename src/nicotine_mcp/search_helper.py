@@ -23,6 +23,13 @@ def clean_track_query(raw_query: str) -> str:
     cleaned = re.sub(r"^\s*\d+(?::\d+){1,2}\s*", "", cleaned)
     # Strip leading track numbers e.g. 1., 01 -, #1
     cleaned = re.sub(r"^\s*[\d\.\-\)\#]+\s*", "", cleaned)
+    # Strip leading placeholder prefixes (e.g. 'ID - ID ', 'ID - ') only when followed by an actual title
+    if re.search(
+        r"^(?:ID|\[ID\])(?:\s*-\s*(?:ID|\[ID\]))?\s+([A-Za-z0-9])", cleaned, re.IGNORECASE
+    ):
+        cleaned = re.sub(
+            r"^(?:ID|\[ID\])(?:\s*-\s*(?:ID|\[ID\]))?\s*", "", cleaned, flags=re.IGNORECASE
+        )
     return cleaned.strip(" \t\n\r-_,")
 
 

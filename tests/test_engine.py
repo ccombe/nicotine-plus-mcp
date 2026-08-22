@@ -117,8 +117,8 @@ def test_engine_enqueue_download_raises_on_failure() -> None:
     """enqueue_download must raise NicotineBridgeError when bridge returns success=false."""
     engine = NicotineEngine()
     with patch.object(
-        engine,
-        "_http_request",
+        engine.adapter,
+        "_raw_http_request",
         return_value={"success": False, "message": "User is offline"},
     ):
         with pytest.raises(NicotineBridgeError, match="User is offline"):
@@ -139,7 +139,7 @@ def test_search_and_rank_forwards_filter_params() -> None:
             captured.append(data or {})
         return []
 
-    with patch.object(engine, "_http_request", side_effect=fake_http):
+    with patch.object(engine.adapter, "_raw_http_request", side_effect=fake_http):
         from nicotine_mcp.types import SearchFilter
 
         asyncio.run(

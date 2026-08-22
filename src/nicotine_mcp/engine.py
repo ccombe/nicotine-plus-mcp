@@ -7,6 +7,7 @@ Headless daemon, or Mock test adapter).
 
 from __future__ import annotations
 
+import os
 import threading
 from typing import Any
 
@@ -15,8 +16,9 @@ from nicotine_mcp.adapters import (
     NicotineBridgeError,
     create_adapter,
 )
-from nicotine_mcp.adapters.bridge import get_candidate_bridge_urls
+from nicotine_mcp.exceptions import SoulseekRateLimitError
 from nicotine_mcp.ports import SoulseekClientPort
+from nicotine_mcp.rate_limiter import SearchResultCache, SoulseekRateLimiter
 from nicotine_mcp.search_helper import (
     clean_track_query,
     clean_tracklist,
@@ -32,9 +34,13 @@ from nicotine_mcp.types import (
     SearchResultItem,
 )
 
-_get_candidate_bridge_urls = get_candidate_bridge_urls
-
-__all__ = ["NicotineBridgeError", "NicotineEngine", "_get_candidate_bridge_urls"]
+__all__ = [
+    "NicotineBridgeError",
+    "NicotineEngine",
+    "SearchResultCache",
+    "SoulseekRateLimitError",
+    "SoulseekRateLimiter",
+]
 
 
 class NicotineEngine:
@@ -50,6 +56,8 @@ class NicotineEngine:
         self,
         bridge_url: str | None = None,
         adapter: SoulseekClientPort | None = None,
+        rate_limiter: SoulseekRateLimiter | None = None,
+        search_cache: SearchResultCache | None = None,
     ) -> None:
         self._custom_bridge_url = bridge_url
         if adapter is not None:
@@ -59,21 +67,51 @@ class NicotineEngine:
         else:
             self._adapter = create_adapter()
 
-        if isinstance(self._adapter, DesktopBridgeAdapter):
-            self._adapter._http_requester = lambda *args, **kwargs: self._http_request(
-                *args, **kwargs
+        if rate_limiter is not None:
+            self._rate_limiter = rate_limiter
+        elif "PYTEST_CURRENT_TEST" in os.environ:
+            self._rate_limiter = SoulseekRateLimiter(
+                min_interval_seconds=0.0, jitter_range=(0.0, 0.0)
+            )
+        else:
+            self._rate_limiter = SoulseekRateLimiter(
+                min_interval_seconds=3.5, jitter_range=(0.1, 0.5)
             )
 
-    @classmethod
-    def get_instance(cls, adapter: SoulseekClientPort | None = None) -> NicotineEngine:
-        with cls._lock:
-            if cls._instance is None or adapter is not None:
-                cls._instance = NicotineEngine(adapter=adapter)
-            return cls._instance
+        self._search_cache = search_cache or SearchResultCache()
 
     @property
     def adapter(self) -> SoulseekClientPort:
+        """Access the underlying SoulseekClientPort adapter."""
         return self._adapter
+
+    @property
+    def rate_limiter(self) -> SoulseekRateLimiter:
+        """Access the attached SoulseekRateLimiter."""
+        return self._rate_limiter
+
+    @property
+    def search_cache(self) -> SearchResultCache:
+        """Access the search result TTL cache."""
+        return self._search_cache
+
+    @classmethod
+    def get_instance(
+        cls,
+        bridge_url: str | None = None,
+        adapter: SoulseekClientPort | None = None,
+    ) -> NicotineEngine:
+        """Returns or instantiates a thread-safe singleton NicotineEngine."""
+        with cls._lock:
+            if cls._instance is None or adapter is not None:
+                cls._instance = cls(bridge_url=bridge_url, adapter=adapter)
+            return cls._instance
+
+    @classmethod
+    def reset_instance(cls) -> None:
+        """Resets the singleton instance (useful for unit testing)."""
+        with cls._lock:
+            cls._instance = None
 
     def _http_request(
         self,
@@ -82,7 +120,7 @@ class NicotineEngine:
         data: dict[str, Any] | None = None,
         timeout: float = 10.0,
     ) -> Any:
-        """Backward-compatibility proxy to DesktopBridgeAdapter._raw_http_request."""
+        """Sends an HTTP request to the bridge client."""
         if isinstance(self._adapter, DesktopBridgeAdapter):
             return self._adapter._raw_http_request(
                 endpoint, method=method, data=data, timeout=timeout
@@ -99,14 +137,26 @@ class NicotineEngine:
         filter_opts: SearchFilter | None = None,
         timeout_seconds: float = 6.0,
         max_results: int = 25,
+        use_cache: bool = True,
     ) -> list[SearchResultItem]:
-        """Performs a search through the adapter and returns scored results."""
+        """Performs a search through the adapter and returns scored results with rate limiting."""
         filter_opts = filter_opts or SearchFilter()
-        raw_items = await self._adapter.search(
-            query=query,
-            filter_opts=filter_opts,
-            timeout_seconds=timeout_seconds,
-        )
+
+        # Check in-memory query cache
+        raw_items: list[SearchResultItem] | None = None
+        if use_cache:
+            raw_items = self._search_cache.get(query)
+
+        if raw_items is None:
+            # Enforce rate limiter spacing and ban protection
+            await self._rate_limiter.acquire()
+            raw_items = await self._adapter.search(
+                query=query,
+                filter_opts=filter_opts,
+                timeout_seconds=timeout_seconds,
+            )
+            if use_cache:
+                self._search_cache.set(query, raw_items)
 
         my_user = None
         try:

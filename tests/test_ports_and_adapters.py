@@ -117,7 +117,9 @@ async def test_headless_adapter_stubs() -> None:
 
 
 @pytest.mark.asyncio
-async def test_desktop_bridge_adapter_custom_requester_full_flow() -> None:
+async def test_desktop_bridge_adapter_custom_requester_full_flow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Test DesktopBridgeAdapter operations with a custom mock requester."""
     adapter = DesktopBridgeAdapter(base_url="http://127.0.0.1:8088")
 
@@ -174,7 +176,7 @@ async def test_desktop_bridge_adapter_custom_requester_full_flow() -> None:
             return {"cleared_count": 3}
         return {}
 
-    adapter._http_requester = mock_requester
+    monkeypatch.setattr(adapter, "_raw_http_request", mock_requester)
 
     status = adapter.get_connection_status()
     assert status.connected is True
@@ -197,7 +199,7 @@ async def test_desktop_bridge_adapter_custom_requester_full_flow() -> None:
     assert cleared == 3
 
 
-def test_desktop_bridge_adapter_error_handling() -> None:
+def test_desktop_bridge_adapter_error_handling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Test error handling in DesktopBridgeAdapter."""
     adapter = DesktopBridgeAdapter()
 
@@ -213,7 +215,7 @@ def test_desktop_bridge_adapter_error_handling() -> None:
             return {"error": "Internal bridge error"}
         raise RuntimeError("Network down")
 
-    adapter._http_requester = fail_requester
+    monkeypatch.setattr(adapter, "_raw_http_request", fail_requester)
 
     status = adapter.get_connection_status()
     assert status.connected is False

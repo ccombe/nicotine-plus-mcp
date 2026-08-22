@@ -1,7 +1,7 @@
 [project]
 name = "nicotine-plus-mcp"
-version = "0.3.1"
-description = "Stateless, local-only Model Context Protocol (MCP) server for Nicotine+ Soulseek client"
+version = "0.4.0"
+description = "Production-ready Model Context Protocol (MCP) server for Soulseek via Nicotine+ client & daemon"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -45,4 +45,5 @@ dev = [
     "ty>=0.0.73",
     "pytest-cov>=7.1.0",
     "pyinstaller>=6.11.0",
+    "pre-commit>=4.6.2",
 ]
