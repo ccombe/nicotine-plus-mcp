@@ -35,16 +35,16 @@ jobs:
         run: uv lock --check
 
       - name: Lint with ruff
-        run: uv run ruff check src/nicotine_mcp tests
+        run: uv run --locked ruff check src/nicotine_mcp tests
 
       - name: Check formatting with ruff
-        run: uv run ruff format --check src/nicotine_mcp tests
+        run: uv run --locked ruff format --check src/nicotine_mcp tests
 
       - name: Strong Type Check with ty
-        run: uv run ty check src/nicotine_mcp tests
+        run: uv run --locked ty check src/nicotine_mcp tests
 
       - name: Audit Dependencies for Vulnerabilities
-        run: uv run pip-audit
+        run: uv run --locked pip-audit
 
       - name: Verify Package Build
         run: uv build
@@ -74,4 +74,4 @@ jobs:
         run: uv sync --locked --all-groups
 
       - name: Run cross-platform tests with pytest
-        run: uv run pytest
+        run: uv run --locked pytest
