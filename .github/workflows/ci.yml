@@ -29,22 +29,22 @@ jobs:
         run: uv python install 3.11
 
       - name: Install dependencies (locked)
-        run: uv sync --locked --all-groups
+        run: uv sync --locked --all-groups # --no-build
 
       - name: Lockfile Integrity Check
         run: uv lock --check
 
       - name: Lint with ruff
-        run: uv run --locked ruff check src/nicotine_mcp tests
+        run: uv run --locked ruff check src/nicotine_mcp tests # --no-build
 
       - name: Check formatting with ruff
-        run: uv run --locked ruff format --check src/nicotine_mcp tests
+        run: uv run --locked ruff format --check src/nicotine_mcp tests # --no-build
 
       - name: Strong Type Check with ty
-        run: uv run --locked ty check src/nicotine_mcp tests
+        run: uv run --locked ty check src/nicotine_mcp tests # --no-build
 
       - name: Audit Dependencies for Vulnerabilities
-        run: uv run --locked pip-audit
+        run: uv run --locked pip-audit # --no-build
 
       - name: Verify Package Build
         run: uv build
@@ -71,7 +71,7 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies (locked)
-        run: uv sync --locked --all-groups
+        run: uv sync --locked --all-groups # --no-build
 
       - name: Run cross-platform tests with pytest
-        run: uv run --locked pytest
+        run: uv run --locked pytest # --no-build
