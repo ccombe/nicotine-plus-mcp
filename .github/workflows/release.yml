@@ -18,14 +18,15 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.0.1
+      - name: Install uv with Cache
+        uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+          cache-dependency-glob: "uv.lock"
           version: "latest"
 
       - name: Set up Python
@@ -93,9 +94,9 @@ jobs:
       - name: Build Standalone Executable & Package (Wheel, Sdist & Binaries)
         if: steps.check_tag.outputs.exists == 'false'
         run: |
-          uv run --locked python scripts/build_binary.py
+          uv run --locked --no-build-isolation python scripts/build_binary.py
           cp dist/nicotine-mcp dist/nicotine-mcp-linux-x86_64 || true
-          uv build --locked
+          uv build --locked --no-build-isolation
 
       - name: Create GitHub Release with Changelog
         if: steps.check_tag.outputs.exists == 'false'

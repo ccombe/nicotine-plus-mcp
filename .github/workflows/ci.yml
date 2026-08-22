@@ -16,19 +16,20 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.0.1
+      - name: Install uv with Cache
+        uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+          cache-dependency-glob: "uv.lock"
           version: "latest"
 
       - name: Set up Python 3.11
         run: uv python install 3.11
 
-      - name: Install dependencies
-        run: uv sync --all-groups
+      - name: Install dependencies (locked)
+        run: uv sync --locked --all-groups
 
       - name: Lockfile Integrity Check
         run: uv lock --check
@@ -46,7 +47,7 @@ jobs:
         run: uv run pip-audit
 
       - name: Verify Package Build
-        run: uv build
+        run: uv build --locked --no-build-isolation
 
   test:
     name: Cross-Platform Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
@@ -57,19 +58,20 @@ jobs:
         python-version: ["3.11", "3.12"]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.0.1
+      - name: Install uv with Cache
+        uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+          cache-dependency-glob: "uv.lock"
           version: "latest"
 
       - name: Set up Python ${{ matrix.python-version }}
         run: uv python install ${{ matrix.python-version }}
 
-      - name: Install dependencies
-        run: uv sync --all-groups
+      - name: Install dependencies (locked)
+        run: uv sync --locked --all-groups
 
       - name: Run cross-platform tests with pytest
         run: uv run pytest
