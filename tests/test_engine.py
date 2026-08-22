@@ -88,7 +88,7 @@ def test_get_nicotine_plugins_dir_platforms(
     # 5. Linux default ~/.local/share
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
     linux_default = get_nicotine_plugins_dir()
-    assert ".local/share/nicotine/plugins" in str(linux_default)
+    assert ".local/share/nicotine/plugins" in linux_default.as_posix()
 
 
 def test_wsl_windows_plugins_dir_detection(tmp_path: Path) -> None:
