@@ -51,6 +51,7 @@ def _handle_bridge_post(
 def _create_bridge_request_handler(plugin_instance: Plugin) -> type[BaseHTTPRequestHandler]:
     class BridgeHTTPRequestHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
+            # Suppress default BaseHTTPRequestHandler access logging to stdout
             pass
 
         def _send_json(self, status_code: int, data: Any) -> None:
@@ -187,6 +188,30 @@ def _filter_collected_item(
     return True
 
 
+def _extract_search_user(msg: Any) -> str:
+    user = getattr(msg, "username", None)
+    if not user:
+        user = getattr(msg, "search_username", "")
+    return str(user or "")
+
+
+def _parse_search_response_items(msg: Any, user: str) -> list[dict[str, Any]]:
+    file_list = getattr(msg, "list", None)
+    if not file_list:
+        return []
+    free_slots = bool(getattr(msg, "freeulslots", False))
+    upload_speed = int(getattr(msg, "ulspeed", 0) or 0)
+    in_queue = int(getattr(msg, "inqueue", 0) or 0)
+    queue_pos = 0 if free_slots else (in_queue if in_queue > 0 else 1)
+
+    items: list[dict[str, Any]] = []
+    for fileinfo in file_list:
+        item = _parse_single_file_response(fileinfo, user, free_slots, upload_speed, queue_pos)
+        if item:
+            items.append(item)
+    return items
+
+
 class Plugin(BasePlugin):
     """Nicotine+ Desktop Plugin exposing a local REST API on 127.0.0.1:8088."""
 
@@ -228,25 +253,11 @@ class Plugin(BasePlugin):
             self._server = None
 
     def _on_file_search_response(self, msg: Any) -> None:
-        file_list = getattr(msg, "list", None)
-        if not file_list:
+        user = _extract_search_user(msg)
+        if not user or self.core.users.statuses.get(user) == UserStatus.OFFLINE:
             return
 
-        user = str(getattr(msg, "username", "") or getattr(msg, "search_username", "") or "")
-        if self.core.users.statuses.get(user) == UserStatus.OFFLINE:
-            return
-
-        free_slots = bool(getattr(msg, "freeulslots", False))
-        upload_speed = int(getattr(msg, "ulspeed", 0) or 0)
-        in_queue = int(getattr(msg, "inqueue", 0) or 0)
-        queue_pos = 0 if free_slots else (in_queue if in_queue > 0 else 1)
-
-        items = []
-        for fileinfo in file_list:
-            item = _parse_single_file_response(fileinfo, user, free_slots, upload_speed, queue_pos)
-            if item:
-                items.append(item)
-
+        items = _parse_search_response_items(msg, user)
         if not items:
             return
 
@@ -325,7 +336,7 @@ class Plugin(BasePlugin):
         }
 
         try:
-            for transfer in list(self.core.downloads.transfers.values()):
+            for transfer in self.core.downloads.transfers.values():
                 status_raw = getattr(transfer, "status", None)
                 status_str = status_mapping.get(status_raw, "QUEUED")
                 progress = getattr(transfer, "percent", 0.0)
@@ -335,7 +346,12 @@ class Plugin(BasePlugin):
                 fn = getattr(transfer, "filename", "") or ""
                 vpath = getattr(transfer, "virtual_path", "") or fn
                 user = getattr(transfer, "username", getattr(transfer, "user", "")) or ""
-                destination = getattr(transfer, "real_path", "") or ""
+                destination = (
+                    getattr(transfer, "real_path", "")
+                    or getattr(transfer, "path", "")
+                    or getattr(transfer, "destination_path", "")
+                    or ""
+                )
 
                 reason_str = str(getattr(transfer, "reason", "") or "").lower()
                 status_raw_str = str(status_raw).lower() if status_raw else ""

@@ -41,8 +41,8 @@ def clean_tracklist(raw_input: str | list[str]) -> list[str]:
     # Strip URLs
     cleaned_text = re.sub(r"https?://\S+", "", cleaned_text)
 
-    # Split by lines or bracketed timestamps [xx:xx] or start-of-line timestamps
-    pattern = r"(?:\r?\n|\s+)(?:\[\d+(?::\d+){1,2}\]|\b\d+(?::\d{2}){1,2}\b)|(?:\r?\n)+"
+    # Split by lines or timestamps [xx:xx]
+    pattern = r"\r?\n+|\s*\[\d+(?::\d+){1,2}\]\s*|\s*\b\d+(?::\d{2}){1,2}\b\s*"
     parts = re.split(pattern, "\n" + cleaned_text)
 
     tracks: list[str] = []

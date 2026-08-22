@@ -42,6 +42,7 @@ class MockSoulseekAdapter:
         filter_opts: SearchFilter | None = None,
         timeout_seconds: float = 6.0,
     ) -> list[SearchResultItem]:
+        del filter_opts, timeout_seconds
         if not self.mock_results:
             return []
         q_lower = query.lower()
@@ -79,6 +80,7 @@ class MockSoulseekAdapter:
         return list(self.downloads_status)
 
     def clear_downloads(self, clear_finished_only: bool = True) -> int:
+        del clear_finished_only
         count = len(self.downloads_status)
         self.downloads_status.clear()
         return count

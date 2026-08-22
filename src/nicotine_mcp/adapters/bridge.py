@@ -69,6 +69,13 @@ class DesktopBridgeAdapter:
             return self._http_requester(path, method=method, data=data, timeout=timeout)
         return self._raw_http_request(path, method=method, data=data, timeout=timeout)
 
+    def _resolve_candidate_urls(self) -> list[str]:
+        if self._explicit_url:
+            return [self._explicit_url]
+        if self._base_url:
+            return [self._base_url]
+        return get_candidate_bridge_urls()
+
     def _raw_http_request(
         self,
         path: str,
@@ -76,12 +83,7 @@ class DesktopBridgeAdapter:
         data: dict[str, Any] | None = None,
         timeout: float = 5.0,
     ) -> Any:
-        candidate_urls = (
-            [self._explicit_url]
-            if self._explicit_url
-            else ([self._base_url] if self._base_url else get_candidate_bridge_urls())
-        )
-
+        candidate_urls = self._resolve_candidate_urls()
         last_err: Exception | None = None
         for base in candidate_urls:
             url = f"{base.rstrip('/')}/{path.lstrip('/')}"
