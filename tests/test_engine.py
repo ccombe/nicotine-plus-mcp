@@ -1,95 +1,192 @@
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
+import pytest
+
 from nicotine_mcp.engine import (
+    NicotineBridgeError,
     NicotineEngine,
-    _detect_system_nicotine_folders,
-    _map_transfer_status,
 )
-from nicotine_mcp.types import TransferStatusEnum
+from nicotine_mcp.install_plugin import install_plugin
 
 
-def test_map_transfer_status_values() -> None:
-    assert _map_transfer_status("Finished") == TransferStatusEnum.FINISHED
-    assert _map_transfer_status("completed") == TransferStatusEnum.FINISHED
-    assert _map_transfer_status("Getting status") == TransferStatusEnum.GETTING_STATUS
-    assert _map_transfer_status("Connecting") == TransferStatusEnum.CONNECTING
-    assert _map_transfer_status("Transferring") == TransferStatusEnum.DOWNLOADING
-    assert _map_transfer_status("Downloading") == TransferStatusEnum.DOWNLOADING
-    assert _map_transfer_status("Cancelled") == TransferStatusEnum.ABORTED
-    assert _map_transfer_status("Aborted") == TransferStatusEnum.ABORTED
-    assert _map_transfer_status("Connection timeout") == TransferStatusEnum.FAILED
-    assert _map_transfer_status("User logged off") == TransferStatusEnum.FAILED
-    assert _map_transfer_status("Queued, position 3") == TransferStatusEnum.QUEUED
+def test_engine_singleton_and_init() -> None:
+    engine = NicotineEngine.get_instance()
+    assert engine is not None
+    assert engine._custom_bridge_url is None
 
 
-def test_detect_system_nicotine_folders_macos(tmp_path: Path) -> None:
-    mac_app_support = tmp_path / "Library" / "Application Support" / "nicotine"
-    mac_app_support.mkdir(parents=True, exist_ok=True)
-    (mac_app_support / "config").write_text("[server]\n")
+def test_engine_get_connection_status_bridge_offline() -> None:
+    engine = NicotineEngine(bridge_url="http://127.0.0.1:9999")
+    status = engine.get_connection_status()
+    assert status.connected is False
+    assert status.active_downloads_count == 0
 
-    with (
-        patch("sys.platform", "darwin"),
-        patch("nicotine_mcp.engine.Path.home", return_value=tmp_path),
+
+def test_engine_http_request_error() -> None:
+    engine = NicotineEngine(bridge_url="http://127.0.0.1:9999")
+    with pytest.raises(
+        NicotineBridgeError, match="Unable to connect to Nicotine\\+ desktop client"
     ):
-        cfg, data = _detect_system_nicotine_folders()
-        assert "Library/Application Support/nicotine" in cfg.replace("\\", "/")
+        engine._http_request("status", timeout=0.1)
 
 
-def test_engine_login_callbacks() -> None:
-    engine = NicotineEngine(username="test_user", password="test_password")
-
-    # Test successful login event
-    engine._on_server_login(SimpleNamespace(success=True))
-    assert engine._is_connected
-    assert engine._login_error is None
-
-    # Test login failure event
-    engine._on_server_login(SimpleNamespace(success=False, reason="Invalid login"))
-    assert not engine._is_connected
-    assert engine._login_error == "Invalid login"
-
-    # Test disconnect event
-    engine._on_server_disconnect(SimpleNamespace())
-    assert not engine._is_connected
-
-    # Test invalid password event
-    engine._on_invalid_password()
-    assert engine._login_error == "Invalid password for user"
-
-    # Test invalid username event
-    engine._on_invalid_username()
-    assert engine._login_error == "Invalid username"
+def test_install_plugin_flow(tmp_path: Path) -> None:
+    with (
+        patch("nicotine_mcp.install_plugin.get_nicotine_plugins_dir", return_value=tmp_path),
+    ):
+        installed = install_plugin()
+        assert installed.exists()
+        assert (installed / "PLUGININFO").exists()
+        assert (installed / "__init__.py").exists()
 
 
-def test_engine_search_response_callback() -> None:
-    engine = NicotineEngine()
-    results = []
+def test_install_plugin_missing_source(tmp_path: Path) -> None:
+    with (
+        patch("nicotine_mcp.install_plugin.get_nicotine_plugins_dir", return_value=tmp_path),
+        patch("nicotine_mcp.install_plugin.Path.exists", return_value=False),
+    ):
+        with pytest.raises(FileNotFoundError, match="Bundled plugin not found"):
+            install_plugin()
 
-    def listener(item):
-        results.append(item)
 
-    token = 999
-    engine._search_listeners[token].append(listener)
-
-    # Simulated incoming Soulseek message
-    msg = SimpleNamespace(
-        token=token,
-        username="peer1",
-        freeulslots=True,
-        ulspeed=250000,
-        inqueue=0,
-        list=[
-            ("Music/Artist - Track.mp3", 10000000, (320, False, 44100, 16), 240),
-        ],
+def test_get_nicotine_plugins_dir_platforms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nicotine_mcp.install_plugin import (
+        get_nicotine_plugins_dir,
     )
 
-    engine._on_file_search_response(msg)
+    # 1. WSL detection
+    monkeypatch.setattr("nicotine_mcp.install_plugin._is_wsl", lambda: True)
+    monkeypatch.setattr(
+        "nicotine_mcp.install_plugin._wsl_windows_plugins_dir",
+        lambda: tmp_path / "wsl_nicotine_plugins",
+    )
+    wsl_dir = get_nicotine_plugins_dir()
+    assert wsl_dir == tmp_path / "wsl_nicotine_plugins"
 
-    assert len(results) == 1
-    assert results[0].user == "peer1"
-    assert results[0].filename == "Artist - Track.mp3"
-    assert results[0].bitrate_kbps == 320
-    assert results[0].has_free_slot is True
-    assert results[0].queue_position == 0
+    # 2. Native Windows
+    monkeypatch.setattr("nicotine_mcp.install_plugin._is_wsl", lambda: False)
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))
+    win_dir = get_nicotine_plugins_dir()
+    assert "nicotine" in str(win_dir)
+
+    # 3. macOS
+    monkeypatch.setattr("sys.platform", "darwin")
+    mac_dir = get_nicotine_plugins_dir()
+    assert "Application Support" in str(mac_dir)
+
+    # 4. Linux with XDG_DATA_HOME
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    linux_dir = get_nicotine_plugins_dir()
+    assert str(tmp_path / "xdg" / "nicotine" / "plugins") == str(linux_dir)
+
+    # 5. Linux default ~/.local/share
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    linux_default = get_nicotine_plugins_dir()
+    assert ".local/share/nicotine/plugins" in linux_default.as_posix()
+
+
+def test_wsl_windows_plugins_dir_detection(tmp_path: Path) -> None:
+    from nicotine_mcp.install_plugin import _wsl_windows_plugins_dir
+
+    # Mock /mnt/c/Users structure
+    users_dir = tmp_path / "Users"
+    user1 = users_dir / "testuser"
+    nicotine_plugins = user1 / "AppData" / "Roaming" / "nicotine" / "plugins"
+    nicotine_plugins.mkdir(parents=True)
+
+    with patch("nicotine_mcp.install_plugin.Path") as mock_path:
+
+        def path_factory(p: str) -> Path:
+            if p == "/mnt/c/Users":
+                return users_dir
+            return Path(p)
+
+        mock_path.side_effect = path_factory
+        detected = _wsl_windows_plugins_dir()
+        assert detected is not None
+        assert "testuser" in str(detected)
+
+
+def test_engine_enqueue_download_raises_on_failure() -> None:
+    """enqueue_download must raise NicotineBridgeError when bridge returns success=false."""
+    engine = NicotineEngine()
+    with patch.object(
+        engine,
+        "_http_request",
+        return_value={"success": False, "message": "User is offline"},
+    ):
+        with pytest.raises(NicotineBridgeError, match="User is offline"):
+            engine.enqueue_download(user="offline_user", virtual_path="Music/Track.mp3")
+
+
+def test_search_and_rank_forwards_filter_params() -> None:
+    """search_and_rank must include file_type, min_bitrate, free_slot_only in the POST body."""
+    import asyncio
+
+    engine = NicotineEngine()
+    captured: list[dict[str, Any]] = []
+
+    def fake_http(
+        endpoint: str, method: str = "GET", data: Any = None, timeout: float = 10.0
+    ) -> list[Any]:
+        if endpoint == "search":
+            captured.append(data or {})
+        return []
+
+    with patch.object(engine, "_http_request", side_effect=fake_http):
+        from nicotine_mcp.types import SearchFilter
+
+        asyncio.run(
+            engine.search_and_rank(
+                query="test",
+                filter_opts=SearchFilter(
+                    preferred_format="mp3", min_bitrate=320, require_free_slot=True
+                ),
+                timeout_seconds=0.1,
+            )
+        )
+
+    assert len(captured) == 1
+    payload = captured[0]
+    assert payload.get("file_type") == "mp3"
+    assert payload.get("min_bitrate") == 320
+    assert payload.get("free_slot_only") is True
+
+
+def test_enable_plugin_in_config_flow(tmp_path: Path) -> None:
+    from nicotine_mcp.install_plugin import (
+        diagnose_bridge,
+        enable_plugin_in_config,
+        is_plugin_enabled_in_config,
+    )
+
+    cfg = tmp_path / "config"
+    # Case 1: non-existent file
+    assert enable_plugin_in_config(cfg) is False
+    assert is_plugin_enabled_in_config(cfg) is False
+
+    # Case 2: existing empty config
+    cfg.write_text("[server]\nlogin = test\n", encoding="utf-8")
+    assert is_plugin_enabled_in_config(cfg) is False
+    assert enable_plugin_in_config(cfg) is True
+    assert is_plugin_enabled_in_config(cfg) is True
+
+    # Case 3: existing [plugins] section with other plugin
+    cfg.write_text("[plugins]\nenable = False\nenabled = ['other_plugin']\n", encoding="utf-8")
+    assert is_plugin_enabled_in_config(cfg) is False
+    assert enable_plugin_in_config(cfg) is True
+    assert is_plugin_enabled_in_config(cfg) is True
+    content = cfg.read_text(encoding="utf-8")
+    assert "enable = True" in content
+    assert "nicotine_mcp_bridge" in content
+
+    # Case 4: diagnose_bridge function
+    diag = diagnose_bridge()
+    assert "bridge_responding" in diag
+    assert "recommendation" in diag

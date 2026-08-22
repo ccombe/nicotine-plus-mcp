@@ -16,37 +16,23 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.0.1
+      - name: Install uv with Cache
+        uses: astral-sh/setup-uv@1edb52594c857e2b5b13128931090f0640537287 # v5.3.0
         with:
           enable-cache: true
+          cache-dependency-glob: "uv.lock"
           version: "latest"
 
       - name: Set up Python 3.11
         run: uv python install 3.11
 
-      - name: Install dependencies
-        run: uv sync --all-groups
+      - name: Install Dependencies
+        run: python scripts/ci_run.py sync
 
-      - name: Lockfile Integrity Check
-        run: uv lock --check
-
-      - name: Lint with ruff
-        run: uv run ruff check src/nicotine_mcp tests
-
-      - name: Check formatting with ruff
-        run: uv run ruff format --check src/nicotine_mcp tests
-
-      - name: Strong Type Check with ty
-        run: uv run ty check src/nicotine_mcp tests
-
-      - name: Audit Dependencies for Vulnerabilities
-        run: uv run pip-audit
-
-      - name: Verify Package Build
-        run: uv build
+      - name: Lint, Type Check & Security Audit
+        run: python scripts/ci_run.py lint
 
   test:
     name: Cross-Platform Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
@@ -57,19 +43,20 @@ jobs:
         python-version: ["3.11", "3.12"]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.0.1
+      - name: Install uv with Cache
+        uses: astral-sh/setup-uv@1edb52594c857e2b5b13128931090f0640537287 # v5.3.0
         with:
           enable-cache: true
+          cache-dependency-glob: "uv.lock"
           version: "latest"
 
       - name: Set up Python ${{ matrix.python-version }}
         run: uv python install ${{ matrix.python-version }}
 
-      - name: Install dependencies
-        run: uv sync --all-groups
+      - name: Install Dependencies
+        run: python scripts/ci_run.py sync
 
-      - name: Run cross-platform tests with pytest
-        run: uv run pytest
+      - name: Run Cross-Platform Tests
+        run: python scripts/ci_run.py test

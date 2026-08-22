@@ -42,6 +42,7 @@ class SearchResultItem(BaseModel):
     )
     upload_speed_bps: int = Field(default=0, description="Peer upload speed in bytes/sec")
     is_private: bool = Field(default=False, description="True if file is in private share")
+    is_online: bool = Field(default=True, description="True if peer is currently online")
     score: float = Field(default=0.0, description="Computed ranking score (higher is better)")
 
 

@@ -18,28 +18,22 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v7
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.0.1
+      - name: Install uv with Cache
+        uses: astral-sh/setup-uv@1edb52594c857e2b5b13128931090f0640537287 # v5.3.0
         with:
           enable-cache: true
+          cache-dependency-glob: "uv.lock"
           version: "latest"
 
       - name: Set up Python
         run: uv python install 3.11
 
       - name: Verify Linting, Types & Tests
-        run: |
-          uv sync --all-groups
-          uv lock --check
-          uv run ruff check src/nicotine_mcp tests
-          uv run ruff format --check src/nicotine_mcp tests
-          uv run ty check src/nicotine_mcp tests
-          uv run pytest
-          uv run pip-audit
+        run: python scripts/ci_run.py all
 
       - name: Extract Version from pyproject.toml
         id: get_version
@@ -90,16 +84,21 @@ jobs:
           git tag -a "$TAG_NAME" -m "Release $TAG_NAME"
           git push origin "$TAG_NAME"
 
-      - name: Build Package (Wheel & Sdist)
+      - name: Build Standalone Executable & Package (Wheel, Sdist & Binaries)
         if: steps.check_tag.outputs.exists == 'false'
-        run: uv build
+        run: |
+          python scripts/build_binary.py
+          cp dist/nicotine-mcp dist/nicotine-mcp-linux-x86_64 || true
+          uv build
 
       - name: Create GitHub Release with Changelog
         if: steps.check_tag.outputs.exists == 'false'
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda # v2.2.1
         with:
           tag_name: "v${{ steps.get_version.outputs.VERSION }}"
           name: "Release v${{ steps.get_version.outputs.VERSION }}"
           body: ${{ env.CHANGELOG }}
-          files: dist/*
+          files: |
+            dist/*
+            src/nicotine_plugin/nicotine_mcp_bridge.zip
           generate_release_notes: true

@@ -206,3 +206,33 @@ async def test_auto_find_and_download_tool() -> None:
         assert data["selected_file"]["filename"] == "Xtal.mp3"
         assert data["selected_file"]["user"] == "uploader1"
         assert data["download_enqueued"] is True
+
+
+@pytest.mark.asyncio
+async def test_install_bridge_plugin_tool() -> None:
+    with patch("nicotine_mcp.server._install_plugin") as mock_install:
+        mock_install.return_value = "/tmp/test/nicotine_mcp_bridge"
+        result = await server.call_tool("install_bridge_plugin", {})
+        assert isinstance(result, CallToolResult)
+        assert not result.is_error
+        content = result.content[0]
+        assert isinstance(content, TextContent)
+        data = json.loads(content.text)
+        assert data["success"] is True
+        assert data["installed_path"] == "/tmp/test/nicotine_mcp_bridge"
+        assert len(data["next_steps"]) > 0
+
+
+@pytest.mark.asyncio
+async def test_install_bridge_plugin_tool_error() -> None:
+    with patch(
+        "nicotine_mcp.server._install_plugin", side_effect=RuntimeError("Permission denied")
+    ):
+        result = await server.call_tool("install_bridge_plugin", {})
+        assert isinstance(result, CallToolResult)
+        assert not result.is_error
+        content = result.content[0]
+        assert isinstance(content, TextContent)
+        data = json.loads(content.text)
+        assert data["success"] is False
+        assert "Permission denied" in data["error"]

@@ -1,0 +1,89 @@
+"""Mock Soulseek Adapter for deterministic in-memory testing and offline execution."""
+
+from __future__ import annotations
+
+import asyncio
+
+from nicotine_mcp.types import (
+    ConnectionStatus,
+    DownloadStatusItem,
+    SearchFilter,
+    SearchResultItem,
+    TransferStatusEnum,
+)
+
+
+class MockSoulseekAdapter:
+    """In-memory Mock Adapter for tests."""
+
+    def __init__(
+        self,
+        connected: bool = True,
+        username: str = "test_user",
+        mock_results: list[SearchResultItem] | None = None,
+    ) -> None:
+        self.connected = connected
+        self.username = username
+        self.mock_results = mock_results or []
+        self.enqueued_downloads: list[tuple[str, str, int, int | None]] = []
+        self.downloads_status: list[DownloadStatusItem] = []
+
+    def get_connection_status(self) -> ConnectionStatus:
+        return ConnectionStatus(
+            connected=self.connected,
+            username=self.username,
+            server_address="server.slsknet.org:2242",
+            download_folder="/mock/downloads",
+            active_downloads_count=len(self.enqueued_downloads),
+            queued_downloads_count=0,
+        )
+
+    async def search(
+        self,
+        query: str,
+        filter_opts: SearchFilter | None = None,
+        timeout_seconds: float = 6.0,
+    ) -> list[SearchResultItem]:
+        await asyncio.sleep(0)
+        del filter_opts, timeout_seconds
+        if not self.mock_results:
+            return []
+        q_lower = query.lower()
+        return [
+            item
+            for item in self.mock_results
+            if q_lower in item.filename.lower() or q_lower in item.virtual_path.lower()
+        ]
+
+    def enqueue_download(
+        self,
+        user: str,
+        virtual_path: str,
+        size_bytes: int = 0,
+        bitrate: int | None = None,
+    ) -> str:
+        self.enqueued_downloads.append((user, virtual_path, size_bytes, bitrate))
+        status_item = DownloadStatusItem(
+            id=f"{user}:{virtual_path}",
+            user=user,
+            filename=virtual_path.replace("/", "\\").rpartition("\\")[2] or virtual_path,
+            virtual_path=virtual_path,
+            destination_path=f"/mock/downloads/{virtual_path}",
+            size_bytes=size_bytes,
+            current_bytes=0,
+            progress_percent=0.0,
+            speed_bps=500000,
+            queue_position=0,
+            status=TransferStatusEnum.DOWNLOADING,
+        )
+        self.downloads_status.append(status_item)
+        return f"{user}:{virtual_path}"
+
+    def get_downloads_status(self) -> list[DownloadStatusItem]:
+        return list(self.downloads_status)
+
+    def clear_downloads(self, clear_finished_only: bool = True) -> int:
+        del clear_finished_only
+        count = len(self.downloads_status)
+        self.downloads_status.clear()
+        return count
