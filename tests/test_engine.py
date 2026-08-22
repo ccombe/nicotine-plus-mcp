@@ -157,3 +157,36 @@ def test_search_and_rank_forwards_filter_params() -> None:
     assert payload.get("file_type") == "mp3"
     assert payload.get("min_bitrate") == 320
     assert payload.get("free_slot_only") is True
+
+
+def test_enable_plugin_in_config_flow(tmp_path: Path) -> None:
+    from nicotine_mcp.install_plugin import (
+        diagnose_bridge,
+        enable_plugin_in_config,
+        is_plugin_enabled_in_config,
+    )
+
+    cfg = tmp_path / "config"
+    # Case 1: non-existent file
+    assert enable_plugin_in_config(cfg) is False
+    assert is_plugin_enabled_in_config(cfg) is False
+
+    # Case 2: existing empty config
+    cfg.write_text("[server]\nlogin = test\n", encoding="utf-8")
+    assert is_plugin_enabled_in_config(cfg) is False
+    assert enable_plugin_in_config(cfg) is True
+    assert is_plugin_enabled_in_config(cfg) is True
+
+    # Case 3: existing [plugins] section with other plugin
+    cfg.write_text("[plugins]\nenable = False\nenabled = ['other_plugin']\n", encoding="utf-8")
+    assert is_plugin_enabled_in_config(cfg) is False
+    assert enable_plugin_in_config(cfg) is True
+    assert is_plugin_enabled_in_config(cfg) is True
+    content = cfg.read_text(encoding="utf-8")
+    assert "enable = True" in content
+    assert "nicotine_mcp_bridge" in content
+
+    # Case 4: diagnose_bridge function
+    diag = diagnose_bridge()
+    assert "bridge_responding" in diag
+    assert "recommendation" in diag

@@ -31,23 +31,24 @@ def clean_tracklist(raw_input: str | list[str]) -> list[str]:
     if not raw_input:
         return []
 
-    if isinstance(raw_input, list):
-        combined = "\n".join(str(item) for item in raw_input)
-    else:
-        combined = str(raw_input)
+    combined = (
+        "\n".join(str(item) for item in raw_input)
+        if isinstance(raw_input, list)
+        else str(raw_input)
+    )
 
-    # Convert markdown links [0:31](url) -> newline marker \n[0:31]
-    cleaned_text = re.sub(r"\[(\d+(?::\d+){1,2})\]\([^\)]*\)", r"\n[\1] ", combined)
-    # Strip URLs
+    # Convert markdown timestamp links to newlines
+    cleaned_text = re.sub(r"\[\d+(?::\d+){1,2}\]\([^\)]*\)", "\n", combined)
+    # Strip standalone URLs
     cleaned_text = re.sub(r"https?://\S+", "", cleaned_text)
-
-    # Split by lines or timestamps [xx:xx]
-    pattern = r"\r?\n+|\s*\[\d+(?::\d+){1,2}\]\s*|\s*\b\d+(?::\d{2}){1,2}\b\s*"
-    parts = re.split(pattern, "\n" + cleaned_text)
+    # Convert standalone bracketed timestamps to newlines
+    cleaned_text = re.sub(r"\[\d+(?::\d+){1,2}\]", "\n", cleaned_text)
+    # Convert whitespace-bounded raw timestamps to newlines
+    cleaned_text = re.sub(r"(?:\s|^)\d+(?::\d{2}){1,2}(?=\s|$)", "\n", cleaned_text)
 
     tracks: list[str] = []
-    for p in parts:
-        cleaned = clean_track_query(p)
+    for line in cleaned_text.splitlines():
+        cleaned = clean_track_query(line)
         if cleaned:
             tracks.append(cleaned)
     return tracks

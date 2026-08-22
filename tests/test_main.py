@@ -42,3 +42,34 @@ def test_main_cli_env_var_override(monkeypatch: pytest.MonkeyPatch) -> None:
             host="127.0.0.1",
             port=8123,
         )
+
+
+def test_main_cli_install_plugin_subcommand() -> None:
+    with patch("nicotine_mcp.__main__.install_plugin") as mock_install:
+        main(["install-plugin"])
+        mock_install.assert_called_once()
+
+
+def test_main_cli_doctor_subcommand(capsys: pytest.CaptureFixture[str]) -> None:
+    with patch(
+        "nicotine_mcp.__main__.diagnose_bridge",
+        return_value={
+            "bridge_responding": True,
+            "plugin_installed": True,
+            "plugin_enabled": True,
+            "plugins_dir": "/mock/plugins",
+            "config_path": "/mock/config",
+            "recommendation": "All good",
+        },
+    ):
+        main(["doctor"])
+        out = capsys.readouterr().out
+        assert "Nicotine+ MCP Bridge Diagnostics" in out
+        assert "Bridge Responding: ✅ YES" in out
+
+
+def test_main_cli_snippet_subcommand(capsys: pytest.CaptureFixture[str]) -> None:
+    main(["snippet", "--client", "cursor"])
+    out = capsys.readouterr().out
+    assert "mcpServers" in out
+    assert "cursor" not in out or "nicotine-plus" in out

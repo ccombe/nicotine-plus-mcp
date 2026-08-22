@@ -114,13 +114,20 @@ def clear_finished_downloads() -> dict[str, Any]:
 
 
 @server.tool(
-    description="Get the Soulseek connection status, logged-in username, server address, and download directory."
+    description="Get the Soulseek connection status, logged-in username, server address, download directory, and bridge plugin health diagnostics."
 )
 def get_connection_status() -> dict[str, Any]:
-    """Returns connection and client state."""
+    """Returns connection, client state, and bridge diagnostics."""
     engine = NicotineEngine.get_instance()
     status = engine.get_connection_status()
-    return status.model_dump()
+    dump = status.model_dump()
+    if not status.connected:
+        from nicotine_mcp.install_plugin import diagnose_bridge
+
+        diag = diagnose_bridge()
+        dump["bridge_diagnostics"] = diag
+        dump["actionable_feedback"] = diag["recommendation"]
+    return dump
 
 
 @server.tool(

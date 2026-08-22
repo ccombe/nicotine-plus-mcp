@@ -44,4 +44,5 @@ dev = [
     "pip-audit>=2.7.0",
     "ty>=0.0.73",
     "pytest-cov>=7.1.0",
+    "pyinstaller>=6.11.0",
 ]

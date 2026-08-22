@@ -90,9 +90,12 @@ jobs:
           git tag -a "$TAG_NAME" -m "Release $TAG_NAME"
           git push origin "$TAG_NAME"
 
-      - name: Build Package (Wheel & Sdist)
+      - name: Build Standalone Executable & Package (Wheel, Sdist & Binaries)
         if: steps.check_tag.outputs.exists == 'false'
-        run: uv build
+        run: |
+          uv run python scripts/build_binary.py
+          cp dist/nicotine-mcp dist/nicotine-mcp-linux-x86_64 || true
+          uv build
 
       - name: Create GitHub Release with Changelog
         if: steps.check_tag.outputs.exists == 'false'
@@ -101,5 +104,7 @@ jobs:
           tag_name: "v${{ steps.get_version.outputs.VERSION }}"
           name: "Release v${{ steps.get_version.outputs.VERSION }}"
           body: ${{ env.CHANGELOG }}
-          files: dist/*
+          files: |
+            dist/*
+            src/nicotine_plugin/nicotine_mcp_bridge.zip
           generate_release_notes: true

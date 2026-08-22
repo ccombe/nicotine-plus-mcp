@@ -12,10 +12,13 @@ After installation, enable the plugin in Nicotine+:
 
 from __future__ import annotations
 
+import ast
 import os
 import shutil
 import sys
+import urllib.request
 from pathlib import Path
+from typing import Any
 
 
 def _is_wsl() -> bool:
@@ -73,8 +76,177 @@ def get_nicotine_plugins_dir() -> Path:
     return _get_linux_plugins_dir(home)
 
 
+def get_nicotine_config_path() -> Path:
+    """Return the platform-appropriate Nicotine+ configuration file path."""
+    plugins_dir = get_nicotine_plugins_dir()
+    base_dir = plugins_dir.parent
+    if (base_dir / "config" / "config").is_file():
+        return base_dir / "config" / "config"
+    if (base_dir / "config").is_file():
+        return base_dir / "config"
+    if (base_dir / "config").is_dir():
+        return base_dir / "config" / "config"
+
+    home = Path.home()
+    if sys.platform == "win32":
+        win_base = _get_windows_plugins_dir(home).parent
+        if (win_base / "config" / "config").is_file():
+            return win_base / "config" / "config"
+        return win_base / "config"
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "nicotine" / "config"
+    xdg_config = os.environ.get("XDG_CONFIG_HOME")
+    if xdg_config:
+        return Path(xdg_config) / "nicotine" / "config"
+    return home / ".config" / "nicotine" / "config"
+
+
+def _find_section_bounds(lines: list[str], section_name: str) -> tuple[int, int]:
+    """Find start and end line indices for a given section name."""
+    start_idx = -1
+    target = f"[{section_name.lower()}]"
+    for i, line in enumerate(lines):
+        if line.strip().lower() == target:
+            start_idx = i
+            break
+    if start_idx == -1:
+        return -1, -1
+
+    end_idx = len(lines)
+    for i in range(start_idx + 1, len(lines)):
+        if lines[i].strip().startswith("["):
+            end_idx = i
+            break
+    return start_idx, end_idx
+
+
+def _update_enabled_plugins_line(line_val: str) -> str:
+    """Ensure nicotine_mcp_bridge is in the enabled list."""
+    try:
+        val_str = line_val.split("=", 1)[1].strip()
+        current_list = ast.literal_eval(val_str)
+        if isinstance(current_list, list) and "nicotine_mcp_bridge" not in current_list:
+            current_list.append("nicotine_mcp_bridge")
+            return f"enabled = {repr(current_list)}"
+        return line_val
+    except Exception:
+        return "enabled = ['nicotine_mcp_bridge']"
+
+
+def _inject_or_update_plugins_section(lines: list[str]) -> list[str]:
+    """Ensure [plugins] section exists and has enable=True and nicotine_mcp_bridge enabled."""
+    start, end = _find_section_bounds(lines, "plugins")
+    if start == -1:
+        lines.extend(["\n[plugins]", "enable = True", "enabled = ['nicotine_mcp_bridge']"])
+        return lines
+
+    found_enable = False
+    found_enabled = False
+    for i in range(start + 1, end):
+        line = lines[i].strip()
+        if line.startswith("enable") and not line.startswith("enabled"):
+            lines[i] = "enable = True"
+            found_enable = True
+        elif line.startswith("enabled"):
+            lines[i] = _update_enabled_plugins_line(lines[i])
+            found_enabled = True
+
+    if not found_enable:
+        lines.insert(start + 1, "enable = True")
+        start += 1
+    if not found_enabled:
+        lines.insert(start + 1, "enabled = ['nicotine_mcp_bridge']")
+    return lines
+
+
+def enable_plugin_in_config(config_path: Path | None = None) -> bool:
+    """Auto-enable nicotine_mcp_bridge in the Nicotine+ config file."""
+    cfg_file = config_path or get_nicotine_config_path()
+    if not cfg_file.exists():
+        return False
+
+    try:
+        content = cfg_file.read_text(encoding="utf-8")
+        updated_lines = _inject_or_update_plugins_section(content.splitlines())
+        cfg_file.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+        return True
+    except Exception:
+        return False
+
+
+def is_plugin_enabled_in_config(config_path: Path | None = None) -> bool:
+    """Return True if nicotine_mcp_bridge is enabled in the Nicotine+ config file."""
+    cfg_file = config_path or get_nicotine_config_path()
+    if not cfg_file.exists():
+        return False
+    try:
+        content = cfg_file.read_text(encoding="utf-8")
+        if "[plugins]" not in content:
+            return False
+        for line in content.splitlines():
+            if line.strip().startswith("enabled"):
+                val_str = line.split("=", 1)[1].strip()
+                current_list = ast.literal_eval(val_str)
+                return isinstance(current_list, list) and "nicotine_mcp_bridge" in current_list
+        return False
+    except Exception:
+        return False
+
+
+def diagnose_bridge() -> dict[str, Any]:
+    """Run diagnostic checks on the Nicotine+ bridge setup."""
+    plugins_dir = get_nicotine_plugins_dir()
+    plugin_installed = (plugins_dir / "nicotine_mcp_bridge").is_dir()
+    config_path = get_nicotine_config_path()
+    plugin_enabled = is_plugin_enabled_in_config(config_path)
+
+    bridge_responding = False
+    status_data: dict[str, Any] = {}
+    try:
+        url = "http://127.0.0.1:8088/status"
+        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            import json
+
+            status_data = json.loads(resp.read().decode("utf-8"))
+            bridge_responding = True
+    except Exception:
+        pass
+
+    if bridge_responding:
+        recommendation = (
+            f"✅ Bridge is online and connected to Nicotine+ (Soulseek online: "
+            f"{status_data.get('is_online', True)}, uploads queue: {status_data.get('queue_length', 0)})"
+        )
+    elif not plugin_installed:
+        recommendation = (
+            f"⚠️ Bridge plugin is NOT installed in {plugins_dir}. "
+            f"Run 'nicotine-mcp install-plugin' to install it automatically."
+        )
+    elif not plugin_enabled:
+        recommendation = (
+            f"⚠️ Bridge plugin is installed in {plugins_dir}, but not active in config. "
+            f"Enable 'Nicotine+ MCP Bridge' in Nicotine+ Preferences -> Plugins, or run 'nicotine-mcp install-plugin'."
+        )
+    else:
+        recommendation = (
+            "⚠️ Bridge plugin is installed and enabled, but not responding on port 8088. "
+            "Please ensure the Nicotine+ desktop client is open, or restart Nicotine+ to activate the plugin."
+        )
+
+    return {
+        "bridge_responding": bridge_responding,
+        "plugin_installed": plugin_installed,
+        "plugin_enabled": plugin_enabled,
+        "plugins_dir": str(plugins_dir),
+        "config_path": str(config_path),
+        "status_data": status_data,
+        "recommendation": recommendation,
+    }
+
+
 def install_plugin() -> Path:
-    """Copy the bridge plugin to the Nicotine+ plugins directory.
+    """Copy the bridge plugin to the Nicotine+ plugins directory and auto-enable it.
 
     Prints clear messaging about what is being installed and where.
     Returns the installed plugin directory path.
@@ -101,16 +273,21 @@ def install_plugin() -> Path:
 
     shutil.copytree(src_plugin_dir, target_plugin_dir)
 
-    print("✅ Plugin installed successfully!")
+    # Auto-enable in Nicotine+ config file if present
+    cfg_file = get_nicotine_config_path()
+    enabled_in_cfg = enable_plugin_in_config(cfg_file)
+
+    print("✅ Plugin files installed successfully!")
+    if enabled_in_cfg:
+        print(f"✅ Plugin automatically enabled in config: {cfg_file}")
     print()
-    print("Next step — enable the plugin in Nicotine+:")
-    print("  1. Open Nicotine+ on your desktop")
-    print("  2. Go to Settings (⚙) → Plugins")
-    print("  3. Find 'Nicotine+ MCP Bridge' and tick the checkbox ✅")
-    print("  4. Click Apply")
+    print("Next step — activate the plugin:")
+    print(
+        "  • If Nicotine+ is currently open: restart Nicotine+ (or go to Settings ⚙ → Plugins and tick ✅)"
+    )
+    print("  • If Nicotine+ is closed: simply launch Nicotine+ on your desktop")
     print()
-    print("The bridge will start listening on port 8088. Your MCP client")
-    print("will connect to it automatically.")
+    print("The bridge will automatically listen on port 8088 for MCP clients.")
     return target_plugin_dir
 
 
