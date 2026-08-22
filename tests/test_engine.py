@@ -58,15 +58,14 @@ def test_get_nicotine_plugins_dir_platforms(
         get_nicotine_plugins_dir,
     )
 
-    # 1. WSL detection with mock /proc/version
-    with patch(
-        "builtins.open",
-        patch(
-            "builtins.open", return_value=iter(["Linux version 5.15.153.1-microsoft-standard-WSL2"])
-        ),
-    ):
-        # When open succeeds with microsoft
-        pass
+    # 1. WSL detection
+    monkeypatch.setattr("nicotine_mcp.install_plugin._is_wsl", lambda: True)
+    monkeypatch.setattr(
+        "nicotine_mcp.install_plugin._wsl_windows_plugins_dir",
+        lambda: tmp_path / "wsl_nicotine_plugins",
+    )
+    wsl_dir = get_nicotine_plugins_dir()
+    assert wsl_dir == tmp_path / "wsl_nicotine_plugins"
 
     # 2. Native Windows
     monkeypatch.setattr("nicotine_mcp.install_plugin._is_wsl", lambda: False)

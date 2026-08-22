@@ -203,8 +203,15 @@ class DesktopBridgeAdapter:
 
     def get_downloads_status(self) -> list[DownloadStatusItem]:
         raw_list = self._http_request("downloads", method="GET", timeout=4.0)
+        if not isinstance(raw_list, list):
+            if isinstance(raw_list, dict) and "error" in raw_list:
+                raise NicotineBridgeError(f"Bridge downloads error: {raw_list['error']}")
+            return []
+
         items: list[DownloadStatusItem] = []
         for d in raw_list:
+            if not isinstance(d, dict):
+                continue
             try:
                 st = str(d.get("status", "QUEUED")).lower()
                 status_enum = TransferStatusEnum.QUEUED

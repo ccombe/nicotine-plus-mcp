@@ -7,6 +7,7 @@ AI agents and MCP servers to search and queue downloads directly in the GUI.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -57,7 +58,6 @@ def _create_bridge_request_handler(plugin_instance: Plugin) -> type[BaseHTTPRequ
             self.send_response(status_code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(body)
 
@@ -208,14 +208,15 @@ class Plugin(BasePlugin):
 
     def _start_server(self) -> None:
         handler_class = _create_bridge_request_handler(self)
+        host = os.environ.get("NICOTINE_BRIDGE_HOST", "127.0.0.1")
         try:
-            self._server = HTTPServer(("0.0.0.0", BRIDGE_PORT), handler_class)
+            self._server = HTTPServer((host, BRIDGE_PORT), handler_class)
             self._server_thread = threading.Thread(
                 target=self._server.serve_forever, name="NicotineMCPBridgeHTTP", daemon=True
             )
             self._server_thread.start()
-        except Exception:
-            pass
+        except Exception as err:
+            self.log(f"Failed to start MCP Bridge HTTP server on {host}:{BRIDGE_PORT}: {err}")
 
     def _stop_server(self) -> None:
         if self._server:

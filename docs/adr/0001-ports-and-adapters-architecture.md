@@ -11,6 +11,7 @@
 `nicotine-plus-mcp` originally coupled the Model Context Protocol (MCP) server directly to the desktop Nicotine+ GUI application via a custom local HTTP REST bridge plugin.
 
 As requirements evolve, users need the ability to:
+
 1. Run against the desktop Nicotine+ client on host / WSL.
 2. Run against a headless Soulseek daemon (e.g. in containerized or VPS environments without GUI dependencies).
 3. Run fast, deterministic offline unit tests without network calls or a running desktop client.
@@ -48,10 +49,12 @@ Chosen option: **Option 3 (Ports and Adapters / Hexagonal Architecture)**.
 ## Pros and Cons of the Selected Option
 
 ### Pros
+
 - **Pluggable Backends**: Seamless switching between Desktop GUI, Headless Daemon, or Mock via `NICOTINE_BACKEND` env var.
 - **Fast Test Execution**: Full test suite runs 74 tests in under 1 second with 93% test coverage.
 - **Maintainability & Low Complexity**: Reduced McCabe cyclomatic complexity to $\le 8$ across all functions.
 - **Flexible Transports**: Supports both local STDIO and local SSE for desktop AI agents.
 
 ### Cons
+
 - Slightly increased number of files/modules, mitigated by standard factory patterns and clean separation of concerns.
