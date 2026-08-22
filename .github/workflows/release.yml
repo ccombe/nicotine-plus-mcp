@@ -33,14 +33,7 @@ jobs:
         run: uv python install 3.11
 
       - name: Verify Linting, Types & Tests
-        run: |
-          uv sync --locked --all-groups # --no-build
-          uv lock --check
-          uv run --locked ruff check src/nicotine_mcp tests # --no-build
-          uv run --locked ruff format --check src/nicotine_mcp tests # --no-build
-          uv run --locked ty check src/nicotine_mcp tests # --no-build
-          uv run --locked pytest # --no-build
-          uv run --locked pip-audit # --no-build
+        run: python scripts/ci_run.py all
 
       - name: Extract Version from pyproject.toml
         id: get_version
@@ -94,7 +87,7 @@ jobs:
       - name: Build Standalone Executable & Package (Wheel, Sdist & Binaries)
         if: steps.check_tag.outputs.exists == 'false'
         run: |
-          uv run --locked python scripts/build_binary.py # --no-build
+          python scripts/build_binary.py
           cp dist/nicotine-mcp dist/nicotine-mcp-linux-x86_64 || true
           uv build
 
