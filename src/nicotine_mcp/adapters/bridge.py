@@ -237,6 +237,7 @@ class DesktopBridgeAdapter:
                         speed_bps=int(d.get("speed_bps", 0)),
                         queue_position=int(d.get("queue_position", 0)),
                         status=status_enum,
+                        error_message=d.get("error_message"),
                     )
                 )
             except Exception:
