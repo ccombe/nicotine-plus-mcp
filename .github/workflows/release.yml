@@ -6,6 +6,9 @@ on:
       - master
       - main
 
+env:
+  PYTHONUTF8: "1"
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
