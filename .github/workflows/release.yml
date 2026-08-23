@@ -127,7 +127,7 @@ jobs:
 
       - name: Download All Build Artifacts
         if: steps.check_release.outputs.exists == 'false'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
