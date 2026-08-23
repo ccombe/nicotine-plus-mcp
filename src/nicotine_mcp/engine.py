@@ -1,21 +1,15 @@
 """Nicotine+ Core Engine & Orchestrator (Hexagonal Architecture).
 
 Coordinates domain scoring, tracklist parsing, and batch download operations
-by delegating to an interchangeable SoulseekClientPort adapter (Desktop Bridge,
-Headless daemon, or Mock test adapter).
+by delegating to an interchangeable SoulseekClientPort adapter (Desktop Bridge
+or Mock test adapter).
 """
 
 from __future__ import annotations
 
-import os
 import threading
-from typing import Any
 
-from nicotine_mcp.adapters import (
-    DesktopBridgeAdapter,
-    NicotineBridgeError,
-    create_adapter,
-)
+from nicotine_mcp.adapters import DesktopBridgeAdapter, create_adapter
 from nicotine_mcp.exceptions import SoulseekRateLimitError
 from nicotine_mcp.ports import SoulseekClientPort
 from nicotine_mcp.rate_limiter import SearchResultCache, SoulseekRateLimiter
@@ -35,7 +29,6 @@ from nicotine_mcp.types import (
 )
 
 __all__ = [
-    "NicotineBridgeError",
     "NicotineEngine",
     "SearchResultCache",
     "SoulseekRateLimitError",
@@ -67,17 +60,9 @@ class NicotineEngine:
         else:
             self._adapter = create_adapter()
 
-        if rate_limiter is not None:
-            self._rate_limiter = rate_limiter
-        elif "PYTEST_CURRENT_TEST" in os.environ:
-            self._rate_limiter = SoulseekRateLimiter(
-                min_interval_seconds=0.0, jitter_range=(0.0, 0.0)
-            )
-        else:
-            self._rate_limiter = SoulseekRateLimiter(
-                min_interval_seconds=3.5, jitter_range=(0.1, 0.5)
-            )
-
+        self._rate_limiter = rate_limiter or SoulseekRateLimiter(
+            min_interval_seconds=3.5, jitter_range=(0.1, 0.5)
+        )
         self._search_cache = search_cache or SearchResultCache()
 
     @property
@@ -113,23 +98,9 @@ class NicotineEngine:
         with cls._lock:
             cls._instance = None
 
-    def _http_request(
-        self,
-        endpoint: str,
-        method: str = "GET",
-        data: dict[str, Any] | None = None,
-        timeout: float = 10.0,
-    ) -> Any:
-        """Sends an HTTP request to the bridge client."""
-        if isinstance(self._adapter, DesktopBridgeAdapter):
-            return self._adapter._raw_http_request(
-                endpoint, method=method, data=data, timeout=timeout
-            )
-        raise NicotineBridgeError("Current adapter does not support raw HTTP requests.")
-
-    def get_connection_status(self) -> ConnectionStatus:
+    async def get_connection_status(self) -> ConnectionStatus:
         """Returns the current connection information from the backend."""
-        return self._adapter.get_connection_status()
+        return await self._adapter.get_connection_status()
 
     async def search_and_rank(
         self,
@@ -138,17 +109,16 @@ class NicotineEngine:
         timeout_seconds: float = 6.0,
         max_results: int = 25,
         use_cache: bool = True,
+        exclude_user: str | None = None,
     ) -> list[SearchResultItem]:
         """Performs a search through the adapter and returns scored results with rate limiting."""
         filter_opts = filter_opts or SearchFilter()
 
-        # Check in-memory query cache
         raw_items: list[SearchResultItem] | None = None
         if use_cache:
             raw_items = self._search_cache.get(query)
 
         if raw_items is None:
-            # Enforce rate limiter spacing and ban protection
             await self._rate_limiter.acquire()
             raw_items = await self._adapter.search(
                 query=query,
@@ -158,16 +128,19 @@ class NicotineEngine:
             if use_cache:
                 self._search_cache.set(query, raw_items)
 
-        my_user = None
-        try:
-            my_user = self.get_connection_status().username
-        except Exception:
-            pass
+        if exclude_user is None:
+            try:
+                status = await self.get_connection_status()
+                exclude_user = status.username or None
+            except SoulseekRateLimitError:
+                exclude_user = None
 
-        ranked = filter_and_rank_results(raw_items, filter_opts, exclude_user=my_user, query=query)
+        ranked = filter_and_rank_results(
+            raw_items, filter_opts, exclude_user=exclude_user, query=query
+        )
         return ranked[:max_results]
 
-    def enqueue_download(
+    async def enqueue_download(
         self,
         user: str,
         virtual_path: str,
@@ -175,20 +148,20 @@ class NicotineEngine:
         bitrate: int | None = None,
     ) -> str:
         """Enqueues a file directly into the client transfer queue."""
-        return self._adapter.enqueue_download(
+        return await self._adapter.enqueue_download(
             user=user,
             virtual_path=virtual_path,
             size_bytes=size_bytes,
             bitrate=bitrate,
         )
 
-    def get_downloads_status(self) -> list[DownloadStatusItem]:
+    async def get_downloads_status(self) -> list[DownloadStatusItem]:
         """Returns the real-time status of all transfers."""
-        return self._adapter.get_downloads_status()
+        return await self._adapter.get_downloads_status()
 
-    def clear_downloads(self, clear_finished_only: bool = True) -> int:
+    async def clear_downloads(self, clear_finished_only: bool = True) -> int:
         """Clears completed transfers."""
-        return self._adapter.clear_downloads(clear_finished_only=clear_finished_only)
+        return await self._adapter.clear_downloads(clear_finished_only=clear_finished_only)
 
     @staticmethod
     def _check_skip_query(query: str, cleaned_query: str) -> str | None:
@@ -198,13 +171,13 @@ class NicotineEngine:
             return f"Placeholder query '{query}' (e.g. unknown track in setlist) skipped."
         return None
 
-    def _try_enqueue_candidate(
+    async def _try_enqueue_candidate(
         self, best: SearchResultItem, auto_queue: bool
     ) -> tuple[bool, str | None]:
         if not auto_queue:
             return False, None
         try:
-            self.enqueue_download(
+            await self.enqueue_download(
                 user=best.user,
                 virtual_path=best.virtual_path,
                 size_bytes=best.size_bytes,
@@ -222,6 +195,7 @@ class NicotineEngine:
         auto_queue: bool,
         min_bitrate_kbps: int | None,
         preferred_format: str,
+        exclude_user: str | None,
     ) -> AutoDownloadSelection:
         cleaned_query = (query or "").strip()
         skip_reason = self._check_skip_query(query, cleaned_query)
@@ -239,19 +213,14 @@ class NicotineEngine:
                 filter_opts=filter_opts,
                 timeout_seconds=timeout_per_search,
                 max_results=50,
+                exclude_user=exclude_user,
             )
-
-            my_user = None
-            try:
-                my_user = self.get_connection_status().username
-            except Exception:
-                pass
 
             best, reason = select_best_candidate(
                 ranked,
                 min_bitrate=min_bitrate_kbps,
                 preferred_format=preferred_format,
-                exclude_user=my_user,
+                exclude_user=exclude_user,
                 query=cleaned_query,
             )
             if best is None:
@@ -262,7 +231,7 @@ class NicotineEngine:
                     download_enqueued=False,
                 )
 
-            enqueued, error_msg = self._try_enqueue_candidate(best, auto_queue)
+            enqueued, error_msg = await self._try_enqueue_candidate(best, auto_queue)
             return AutoDownloadSelection(
                 query=query,
                 matched=True,
@@ -299,6 +268,11 @@ class NicotineEngine:
         else:
             parsed_queries = [clean_track_query(q) if q.strip() else "" for q in queries]
 
+        try:
+            exclude_user = (await self.get_connection_status()).username or None
+        except Exception:
+            exclude_user = None
+
         results: list[AutoDownloadSelection] = []
         for query in parsed_queries:
             sel = await self._process_single_query(
@@ -308,6 +282,7 @@ class NicotineEngine:
                 auto_queue=auto_queue,
                 min_bitrate_kbps=min_bitrate_kbps,
                 preferred_format=preferred_format,
+                exclude_user=exclude_user,
             )
             results.append(sel)
 

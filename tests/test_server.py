@@ -1,7 +1,7 @@
 """Integration tests for MCP Server tool registration, signatures, and execution."""
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from mcp.types import CallToolResult, TextContent
@@ -45,7 +45,7 @@ async def test_get_connection_status_tool() -> None:
         queued_downloads_count=0,
     )
     with patch("nicotine_mcp.server.NicotineEngine.get_instance") as mock_get_instance:
-        mock_get_instance.return_value.get_connection_status.return_value = mock_status
+        mock_get_instance.return_value.get_connection_status = AsyncMock(return_value=mock_status)
         result = await server.call_tool("get_connection_status", {})
         assert isinstance(result, CallToolResult)
         assert not result.is_error
@@ -89,7 +89,7 @@ async def test_search_tracks_tool() -> None:
 @pytest.mark.asyncio
 async def test_queue_download_tool() -> None:
     with patch("nicotine_mcp.server.NicotineEngine.get_instance") as mock_get_instance:
-        mock_get_instance.return_value.enqueue_download = MagicMock(
+        mock_get_instance.return_value.enqueue_download = AsyncMock(
             return_value="peer1:Music/Track.mp3"
         )
         result = await server.call_tool(
@@ -126,7 +126,7 @@ async def test_get_downloads_status_tool() -> None:
         status=TransferStatusEnum.DOWNLOADING,
     )
     with patch("nicotine_mcp.server.NicotineEngine.get_instance") as mock_get_instance:
-        mock_get_instance.return_value.get_downloads_status = MagicMock(return_value=[mock_dl])
+        mock_get_instance.return_value.get_downloads_status = AsyncMock(return_value=[mock_dl])
         result = await server.call_tool("get_downloads_status", {})
         assert isinstance(result, CallToolResult)
         assert not result.is_error
@@ -140,7 +140,7 @@ async def test_get_downloads_status_tool() -> None:
 @pytest.mark.asyncio
 async def test_clear_finished_downloads_tool() -> None:
     with patch("nicotine_mcp.server.NicotineEngine.get_instance") as mock_get_instance:
-        mock_get_instance.return_value.clear_downloads = MagicMock(return_value=3)
+        mock_get_instance.return_value.clear_downloads = AsyncMock(return_value=3)
         result = await server.call_tool("clear_finished_downloads", {})
         assert isinstance(result, CallToolResult)
         assert not result.is_error
@@ -153,19 +153,14 @@ async def test_clear_finished_downloads_tool() -> None:
 
 @pytest.mark.asyncio
 async def test_set_credentials_tool() -> None:
-    with patch("nicotine_mcp.server.NicotineEngine.get_instance") as mock_get_instance:
-        mock_get_instance.return_value.set_credentials = MagicMock()
-        result = await server.call_tool(
-            "set_credentials",
-            {"username": "new_user", "password": "new_password"},
-        )
-        assert isinstance(result, CallToolResult)
-        assert not result.is_error
-        content = result.content[0]
-        assert isinstance(content, TextContent)
-        data = json.loads(content.text)
-        assert data["success"] is True
-        assert "new_user" in data["message"]
+    result = await server.call_tool("set_credentials", {})
+    assert isinstance(result, CallToolResult)
+    assert not result.is_error
+    content = result.content[0]
+    assert isinstance(content, TextContent)
+    data = json.loads(content.text)
+    assert data["success"] is True
+    assert "Nicotine+ desktop client" in data["message"]
 
 
 @pytest.mark.asyncio
@@ -226,7 +221,7 @@ async def test_install_bridge_plugin_tool() -> None:
 @pytest.mark.asyncio
 async def test_install_bridge_plugin_tool_error() -> None:
     with patch(
-        "nicotine_mcp.server._install_plugin", side_effect=RuntimeError("Permission denied")
+        "nicotine_mcp.server._install_plugin", side_effect=FileNotFoundError("Permission denied")
     ):
         result = await server.call_tool("install_bridge_plugin", {})
         assert isinstance(result, CallToolResult)

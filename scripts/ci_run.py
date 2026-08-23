@@ -42,7 +42,6 @@ def lint() -> None:
     )
     run_command(["uv", "run", "--locked", "ty", "check", "src/nicotine_mcp", "tests"])
     run_command(["uv", "run", "--locked", "pip-audit"])
-    run_command(["uv", "build"])
 
 
 def test() -> None:
@@ -71,6 +70,10 @@ def main() -> None:
     elif target == "all":
         sync()
         lint()
+        test()
+        build()
+    elif target == "release":
+        sync()
         test()
         build()
     else:

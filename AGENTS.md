@@ -32,12 +32,12 @@ This repository features **mandatory branch & Pull Request workflows** and **aut
 
 2. **Version Bumping in PRs**:
    - Whenever you prepare a Pull Request or make substantive changes, bump the version according to Semantic Versioning (`patch` for bug fixes/small improvements, `minor` for new features, `major` for breaking changes):
-     - In [`pyproject.toml`](file:///home/chris/projects/nicotine-plus-mcp/pyproject.toml): `version = "x.y.z"`
      - In [`src/nicotine_mcp/__init__.py`](file:///home/chris/projects/nicotine-plus-mcp/src/nicotine_mcp/__init__.py): `__version__ = "x.y.z"`
+   - This is the single source of truth: `pyproject.toml` reads the version dynamically from it via Hatch.
 
 3. **Automated Publishing on Merge**:
    - When the PR is merged into `master`, the `.github/workflows/release.yml` GitHub Actions workflow will automatically:
-     - Detect the new version number in `pyproject.toml`.
+     - Detect the new version number in `src/nicotine_mcp/__init__.py`.
      - Create and push the corresponding git tag (e.g. `vx.y.z`).
      - Build the distribution wheels, source archives, and standalone executable binaries.
      - Publish a GitHub Release with auto-generated release notes and changelogs.

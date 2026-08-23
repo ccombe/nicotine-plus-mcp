@@ -7,6 +7,8 @@ from typing import Any
 from mcp.server import MCPServer
 
 from nicotine_mcp.engine import NicotineEngine
+from nicotine_mcp.exceptions import NicotineMCPError
+from nicotine_mcp.install_plugin import diagnose_bridge
 from nicotine_mcp.install_plugin import install_plugin as _install_plugin
 from nicotine_mcp.types import SearchFilter
 
@@ -74,7 +76,7 @@ async def auto_find_and_download(
 @server.tool(
     description="Enqueue a specific file for download using its username and virtual path from search results."
 )
-def queue_download(
+async def queue_download(
     user: str,
     virtual_path: str,
     size_bytes: int = 0,
@@ -82,7 +84,7 @@ def queue_download(
 ) -> dict[str, Any]:
     """Triggers download of a selected file."""
     engine = NicotineEngine.get_instance()
-    transfer_id = engine.enqueue_download(
+    transfer_id = await engine.enqueue_download(
         user=user,
         virtual_path=virtual_path,
         size_bytes=size_bytes,
@@ -98,32 +100,30 @@ def queue_download(
 @server.tool(
     description="Get the status of all active, queued, downloading, and finished transfers."
 )
-def get_downloads_status() -> list[dict[str, Any]]:
+async def get_downloads_status() -> list[dict[str, Any]]:
     """Returns the real-time status of all downloads."""
     engine = NicotineEngine.get_instance()
-    items = engine.get_downloads_status()
+    items = await engine.get_downloads_status()
     return [item.model_dump() for item in items]
 
 
 @server.tool(description="Clear finished/completed downloads from the transfer queue.")
-def clear_finished_downloads() -> dict[str, Any]:
+async def clear_finished_downloads() -> dict[str, Any]:
     """Cleans up completed transfers."""
     engine = NicotineEngine.get_instance()
-    cleared_count = engine.clear_downloads(clear_finished_only=True)
+    cleared_count = await engine.clear_downloads(clear_finished_only=True)
     return {"success": True, "cleared_count": cleared_count}
 
 
 @server.tool(
     description="Get the Soulseek connection status, logged-in username, server address, download directory, and bridge plugin health diagnostics."
 )
-def get_connection_status() -> dict[str, Any]:
+async def get_connection_status() -> dict[str, Any]:
     """Returns connection, client state, and bridge diagnostics."""
     engine = NicotineEngine.get_instance()
-    status = engine.get_connection_status()
+    status = await engine.get_connection_status()
     dump = status.model_dump()
     if not status.connected:
-        from nicotine_mcp.install_plugin import diagnose_bridge
-
         diag = diagnose_bridge()
         dump["bridge_diagnostics"] = diag
         dump["actionable_feedback"] = diag["recommendation"]
@@ -133,13 +133,14 @@ def get_connection_status() -> dict[str, Any]:
 @server.tool(
     description="Guidance on Soulseek credentials (managed directly in your running Nicotine+ desktop app)."
 )
-def set_credentials(username: str, password: str) -> dict[str, Any]:
+def set_credentials() -> dict[str, Any]:
     """Credentials are configured directly in the Nicotine+ desktop application."""
     return {
         "success": True,
         "message": (
-            f"Credentials for '{username}' are managed directly inside the Nicotine+ desktop client "
-            "(Preferences -> Server -> Login / Password)."
+            "Credentials are managed directly inside the Nicotine+ desktop client "
+            "(Preferences -> Server -> Login / Password). This tool accepts no arguments; "
+            "never share your Soulseek password with an AI agent."
         ),
     }
 
@@ -167,5 +168,5 @@ def install_bridge_plugin() -> dict[str, Any]:
                 "The bridge starts on port 8088 — your MCP client connects automatically.",
             ],
         }
-    except Exception as err:
+    except (NicotineMCPError, OSError) as err:
         return {"success": False, "error": str(err)}
