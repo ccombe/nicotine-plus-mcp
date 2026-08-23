@@ -308,17 +308,31 @@ def _extract_transfers_list(core: Any) -> list[Any]:
     )
     if dl_obj is None:
         return []
-    if isinstance(dl_obj, dict):
-        items: list[Any] = []
-        for val in dl_obj.values():
-            if isinstance(val, (list, tuple, set)):
-                items.extend(val)
-            else:
-                items.append(val)
-        return items
-    if isinstance(dl_obj, (list, tuple, set)):
-        return list(dl_obj)
-    return []
+
+    def _flatten(value: Any) -> list[Any]:
+        """Flatten nested containers into leaf Transfer objects.
+
+        PyNicotine stores transfers as ``{username: {virtual_path: Transfer}}``
+        in some versions and as flat lists/dicts in others, so recurse through
+        dicts/lists until only transfer-like leaves remain.
+        """
+        if isinstance(value, dict):
+            items: list[Any] = []
+            for val in value.values():
+                items.extend(_flatten(val))
+            return items
+        if isinstance(value, (list, tuple, set)):
+            items = []
+            for val in value:
+                items.extend(_flatten(val))
+            return items
+        if hasattr(value, "status") or hasattr(value, "virtual_path"):
+            return [value]
+        # Plain scalar keyed directly in the container: treat as a leaf so we
+        # never silently drop entries.
+        return [value]
+
+    return _flatten(dl_obj)
 
 
 class Plugin(BasePlugin):
