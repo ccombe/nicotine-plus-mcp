@@ -35,7 +35,7 @@ class MockSoulseekAdapter:
             username=self.username,
             server_address="server.slsknet.org:2242",
             download_folder="/mock/downloads",
-            active_downloads_count=len(self.enqueued_downloads),
+            active_downloads_count=len(self.downloads_status),
             queued_downloads_count=0,
         )
 

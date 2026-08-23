@@ -280,4 +280,6 @@ class DesktopBridgeAdapter:
 
     async def clear_downloads(self) -> int:
         res = await self._run_http("clear_finished", method="POST", data={}, timeout=4.0)
+        if not isinstance(res, dict):
+            raise NicotineBridgeError(f"Unexpected clear_finished response: {type(res).__name__}")
         return int(res.get("cleared_count", 0))

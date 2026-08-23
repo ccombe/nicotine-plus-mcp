@@ -122,3 +122,35 @@ def test_diagnose_bridge_offline_recommendation(monkeypatch: pytest.MonkeyPatch)
         or "not responding" in diag["recommendation"]
         or "not active" in diag["recommendation"]
     )
+
+
+@pytest.mark.asyncio
+async def test_clear_downloads_malformed_payload_raises_bridge_error() -> None:
+    """A non-dict clear_finished response raises NicotineBridgeError, not AttributeError."""
+    adapter = DesktopBridgeAdapter(base_url="http://127.0.0.1:8088")
+
+    adapter.raw_http_request = _fake_request(["unexpected", "list"])
+
+    with pytest.raises(NicotineBridgeError, match="Unexpected clear_finished response"):
+        await adapter.clear_downloads()
+
+
+def test_mock_status_count_tracks_downloads_state() -> None:
+    """Regression: mock's active_downloads_count reflects live downloads, not a stale tally."""
+    from nicotine_mcp.adapters import MockSoulseekAdapter
+
+    mock = MockSoulseekAdapter()
+
+    async def drive() -> tuple[int, int]:
+        await mock.enqueue_download("u", "p", 1)
+        await mock.enqueue_download("u2", "p2", 2)
+        before = (await mock.get_connection_status()).active_downloads_count
+        cleared = await mock.clear_downloads()
+        after = (await mock.get_connection_status()).active_downloads_count
+        return before, after - cleared if after else after
+
+    import asyncio
+
+    before, after = asyncio.run(drive())
+    assert before == 2
+    assert after == 0

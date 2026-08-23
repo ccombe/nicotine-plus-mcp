@@ -237,6 +237,26 @@ You can generate the exact JSON configuration for your system anytime by running
 
 *(The bridge automatically resolves the Windows host gateway IP over WSL.)*
 
+#### Bridge network binding
+
+Since v0.7.1 the bridge plugin binds to `127.0.0.1` (loopback) by default —
+the REST API is unauthenticated, so a wide bind would let anyone on your LAN
+search your shares and enqueue downloads from your account.
+
+If your MCP agent runs somewhere that cannot reach loopback (e.g. an agent in
+a container or on another machine), opt in explicitly by setting
+`NICOTINE_BRIDGE_HOST` before starting Nicotine+ — for WSL, use the Windows
+host's gateway-facing interface:
+
+```
+NICOTINE_BRIDGE_HOST=0.0.0.0   # all interfaces (only on trusted networks)
+NICOTINE_BRIDGE_HOST=192.168.x.x  # a specific interface
+```
+
+The MCP server side needs no change: it already probes `127.0.0.1`, then the
+WSL gateway IP, then `localhost` automatically (or set `NICOTINE_BRIDGE_URL`
+to pin an exact address).
+
 ---
 
 ## 🧰 Available MCP Tools
