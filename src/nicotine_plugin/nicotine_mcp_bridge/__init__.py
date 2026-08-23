@@ -181,24 +181,6 @@ def _parse_single_file_response(
         return None
 
 
-def _filter_collected_item(
-    item: dict[str, Any],
-    file_type: str | None,
-    free_slot_only: bool,
-    min_bitrate: int | None,
-) -> bool:
-    ext = item.get("extension", "").lower()
-    if file_type and ext != file_type.lower():
-        return False
-    if free_slot_only and not (item.get("has_free_slot") or item.get("queue_position") == 0):
-        return False
-    if min_bitrate is not None and ext != "flac":
-        br = item.get("bitrate_kbps")
-        if br is not None and br < min_bitrate:
-            return False
-    return True
-
-
 def _extract_search_user(msg: Any) -> str:
     user = getattr(msg, "username", None)
     if not user:
@@ -486,14 +468,18 @@ class Plugin(BasePlugin):
         file_type: str | None = None,
         free_slot_only: bool = False,
     ) -> list[dict[str, Any]]:
+        """Broadcasts a search and collects raw results until the timeout elapses.
+
+        ``min_bitrate`` / ``file_type`` / ``free_slot_only`` are accepted for
+        wire compatibility with the MCP server's HTTP payload but are NOT
+        applied here — filtering happens once on the MCP server side
+        (nicotine_mcp.search_helper), so this plugin stays a dumb transport.
+        """
+        del min_bitrate, file_type, free_slot_only
         collected: list[dict[str, Any]] = []
 
         def on_results(items: list[dict[str, Any]]) -> None:
-            collected.extend(
-                item
-                for item in items
-                if _filter_collected_item(item, file_type, free_slot_only, min_bitrate)
-            )
+            collected.extend(items)
 
         with self._search_lock:
             self._search_listeners.append(on_results)
@@ -515,13 +501,7 @@ class Plugin(BasePlugin):
                     self._search_listeners.remove(on_results)
 
         if not collected:
-            gui_res = self.get_gui_search_results()
-            if gui_res:
-                collected = [
-                    r
-                    for r in gui_res
-                    if _filter_collected_item(r, file_type, free_slot_only, min_bitrate)
-                ]
+            collected = self.get_gui_search_results()
 
         return collected
 

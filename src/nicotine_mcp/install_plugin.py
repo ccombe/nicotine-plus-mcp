@@ -13,13 +13,13 @@ After installation, enable the plugin in Nicotine+:
 from __future__ import annotations
 
 import ast
-import json
 import os
 import shutil
 import sys
-import urllib.request
 from pathlib import Path
 from typing import Any
+
+from nicotine_mcp.adapters.bridge import DesktopBridgeAdapter
 
 
 def _is_wsl() -> bool:
@@ -207,14 +207,9 @@ def diagnose_bridge() -> dict[str, Any]:
 
     bridge_responding = False
     status_data: dict[str, Any] = {}
-    try:
-        url = "http://127.0.0.1:8088/status"
-        req = urllib.request.Request(url, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=1.5) as resp:
-            status_data = json.loads(resp.read().decode("utf-8"))
-            bridge_responding = True
-    except (OSError, ValueError):
-        pass
+    # Probe via the adapter so URL resolution (env var, WSL gateway) lives in one place.
+    status_data = DesktopBridgeAdapter().probe_bridge(timeout=1.5)
+    bridge_responding = bool(status_data)
 
     if bridge_responding:
         recommendation = (

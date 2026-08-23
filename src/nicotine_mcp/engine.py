@@ -10,7 +10,6 @@ from __future__ import annotations
 import threading
 
 from nicotine_mcp.adapters import DesktopBridgeAdapter, create_adapter
-from nicotine_mcp.exceptions import SoulseekRateLimitError
 from nicotine_mcp.ports import SoulseekClientPort
 from nicotine_mcp.rate_limiter import SearchResultCache, SoulseekRateLimiter
 from nicotine_mcp.search_helper import (
@@ -31,7 +30,6 @@ from nicotine_mcp.types import (
 __all__ = [
     "NicotineEngine",
     "SearchResultCache",
-    "SoulseekRateLimitError",
     "SoulseekRateLimiter",
 ]
 
@@ -129,39 +127,35 @@ class NicotineEngine:
                 self._search_cache.set(query, raw_items)
 
         if exclude_user is None:
-            try:
-                status = await self.get_connection_status()
-                exclude_user = status.username or None
-            except SoulseekRateLimitError:
-                exclude_user = None
+            exclude_user = await self._resolve_exclude_user()
 
         ranked = filter_and_rank_results(
             raw_items, filter_opts, exclude_user=exclude_user, query=query
         )
         return ranked[:max_results]
 
-    async def enqueue_download(
-        self,
-        user: str,
-        virtual_path: str,
-        size_bytes: int = 0,
-        bitrate: int | None = None,
-    ) -> str:
+    async def _resolve_exclude_user(self) -> str | None:
+        """Returns the local client's username so its own shares are excluded from results."""
+        try:
+            return (await self.get_connection_status()).username or None
+        except Exception:
+            return None
+
+    async def enqueue_download(self, user: str, virtual_path: str, size_bytes: int = 0) -> str:
         """Enqueues a file directly into the client transfer queue."""
         return await self._adapter.enqueue_download(
             user=user,
             virtual_path=virtual_path,
             size_bytes=size_bytes,
-            bitrate=bitrate,
         )
 
     async def get_downloads_status(self) -> list[DownloadStatusItem]:
         """Returns the real-time status of all transfers."""
         return await self._adapter.get_downloads_status()
 
-    async def clear_downloads(self, clear_finished_only: bool = True) -> int:
+    async def clear_downloads(self) -> int:
         """Clears completed transfers."""
-        return await self._adapter.clear_downloads(clear_finished_only=clear_finished_only)
+        return await self._adapter.clear_downloads()
 
     @staticmethod
     def _check_skip_query(query: str, cleaned_query: str) -> str | None:
@@ -181,7 +175,6 @@ class NicotineEngine:
                 user=best.user,
                 virtual_path=best.virtual_path,
                 size_bytes=best.size_bytes,
-                bitrate=best.bitrate_kbps,
             )
             return True, None
         except Exception as err:
@@ -268,10 +261,7 @@ class NicotineEngine:
         else:
             parsed_queries = [clean_track_query(q) if q.strip() else "" for q in queries]
 
-        try:
-            exclude_user = (await self.get_connection_status()).username or None
-        except Exception:
-            exclude_user = None
+        exclude_user = await self._resolve_exclude_user()
 
         results: list[AutoDownloadSelection] = []
         for query in parsed_queries:

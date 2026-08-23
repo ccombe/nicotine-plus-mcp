@@ -1,7 +1,7 @@
 """Soulseek Rate Limiting and Flood Protection Module.
 
-Implements token bucket delay scheduling, jitter, and automatic ban cooldown management
-to prevent Soulseek server rate limit penalties (e.g. 30-minute IP/account bans).
+Implements token bucket delay scheduling and jitter to prevent Soulseek
+server rate limit penalties, plus a TTL cache for search results.
 """
 
 from __future__ import annotations
@@ -12,8 +12,6 @@ import time
 from collections import deque
 from dataclasses import dataclass
 from typing import Any
-
-from nicotine_mcp.exceptions import SoulseekRateLimitError
 
 
 @dataclass
@@ -74,8 +72,8 @@ class SearchResultCache:
 class SoulseekRateLimiter:
     """Rate limiter designed specifically for Soulseek protocol constraints.
 
-    Enforces minimum intervals between search bursts, applies human-like randomized jitter,
-    and manages server ban cooldowns.
+    Enforces minimum intervals between search bursts and applies human-like
+    randomized jitter.
     """
 
     def __init__(
@@ -92,52 +90,15 @@ class SoulseekRateLimiter:
 
         self._last_search_time: float = 0.0
         self._recent_searches: deque[float] = deque()
-        self._ban_until: float = 0.0
-        self._ban_reason: str | None = None
         self._lock = asyncio.Lock()
-
-    @property
-    def is_banned(self) -> bool:
-        """Returns True if the client is currently in a server-enforced ban/cooldown window."""
-        return time.time() < self._ban_until
-
-    @property
-    def remaining_ban_seconds(self) -> float:
-        """Seconds remaining on current ban cooldown."""
-        if not self.is_banned:
-            return 0.0
-        return max(0.0, self._ban_until - time.time())
-
-    def record_ban(self, duration_seconds: float = 1800.0, reason: str | None = None) -> None:
-        """Records a server ban (default 30 minutes / 1800s) and halts subsequent search requests."""
-        self._ban_until = time.time() + duration_seconds
-        self._ban_reason = (
-            reason or f"Temporary server rate-limit ban for {int(duration_seconds // 60)} minutes."
-        )
-
-    def clear_ban(self) -> None:
-        """Manually clears the ban state."""
-        self._ban_until = 0.0
-        self._ban_reason = None
 
     async def acquire(self) -> float:
         """Awaits necessary delays to satisfy Soulseek search rate limits.
 
         Returns the total seconds delayed.
-        Raises SoulseekRateLimitError if currently banned.
         """
         async with self._lock:
             now = time.time()
-
-            # Check if currently under server ban
-            if self.is_banned:
-                rem = self.remaining_ban_seconds
-                mins = round(rem / 60, 1)
-                raise SoulseekRateLimitError(
-                    f"Soulseek server ban active: {self._ban_reason or 'Rate limit exceeded'}. "
-                    f"Retry in {mins} minutes ({int(rem)}s).",
-                    retry_after_seconds=rem,
-                )
 
             # Purge timestamps outside burst window
             while (

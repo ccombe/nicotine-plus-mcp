@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from mcp.server import MCPServer
@@ -82,13 +83,17 @@ async def queue_download(
     size_bytes: int = 0,
     bitrate: int | None = None,
 ) -> dict[str, Any]:
-    """Triggers download of a selected file."""
+    """Triggers download of a selected file.
+
+    ``bitrate`` is accepted for client compatibility but ignored: the backend
+    derives quality from the file itself.
+    """
+    del bitrate
     engine = NicotineEngine.get_instance()
     transfer_id = await engine.enqueue_download(
         user=user,
         virtual_path=virtual_path,
         size_bytes=size_bytes,
-        bitrate=bitrate,
     )
     return {
         "success": True,
@@ -111,7 +116,7 @@ async def get_downloads_status() -> list[dict[str, Any]]:
 async def clear_finished_downloads() -> dict[str, Any]:
     """Cleans up completed transfers."""
     engine = NicotineEngine.get_instance()
-    cleared_count = await engine.clear_downloads(clear_finished_only=True)
+    cleared_count = await engine.clear_downloads()
     return {"success": True, "cleared_count": cleared_count}
 
 
@@ -124,7 +129,8 @@ async def get_connection_status() -> dict[str, Any]:
     status = await engine.get_connection_status()
     dump = status.model_dump()
     if not status.connected:
-        diag = diagnose_bridge()
+        # diagnose_bridge does blocking filesystem + HTTP work — keep it off the event loop.
+        diag = await asyncio.to_thread(diagnose_bridge)
         dump["bridge_diagnostics"] = diag
         dump["actionable_feedback"] = diag["recommendation"]
     return dump

@@ -34,13 +34,7 @@ class SoulseekClientPort(Protocol):
         """Executes a search query and returns raw or filtered search results from peers."""
         ...
 
-    async def enqueue_download(
-        self,
-        user: str,
-        virtual_path: str,
-        size_bytes: int = 0,
-        bitrate: int | None = None,
-    ) -> str:
+    async def enqueue_download(self, user: str, virtual_path: str, size_bytes: int = 0) -> str:
         """Enqueues a file transfer into the client queue."""
         ...
 
@@ -48,6 +42,6 @@ class SoulseekClientPort(Protocol):
         """Returns the real-time status of all active and queued transfers."""
         ...
 
-    async def clear_downloads(self, clear_finished_only: bool = True) -> int:
-        """Clears completed or stopped transfers and returns count of cleared items."""
+    async def clear_downloads(self) -> int:
+        """Clears completed transfers and returns count of cleared items."""
         ...
