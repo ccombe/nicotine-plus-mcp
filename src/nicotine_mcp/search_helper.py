@@ -259,10 +259,17 @@ def filter_and_rank_results(
         if not _item_passes_filters(item, pref_fmt, min_br, max_br, max_q, req_free, exclude_user):
             continue
 
-        item.score = score_search_result(
-            item, min_bitrate=min_br, preferred_format=pref_fmt, query=query
+        # Score onto a copy: callers (and the search cache) share these
+        # instances by reference, so in-place writes would leak stale scores.
+        filtered.append(
+            item.model_copy(
+                update={
+                    "score": score_search_result(
+                        item, min_bitrate=min_br, preferred_format=pref_fmt, query=query
+                    )
+                }
+            )
         )
-        filtered.append(item)
 
     filtered.sort(key=lambda x: x.score, reverse=True)
     return filtered

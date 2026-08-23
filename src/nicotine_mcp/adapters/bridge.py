@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import urllib.error
 import urllib.request
@@ -19,6 +20,8 @@ from nicotine_mcp.types import (
     SearchResultItem,
     TransferStatusEnum,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _get_wsl_gateway_ip() -> str | None:
@@ -50,13 +53,13 @@ def get_candidate_bridge_urls() -> list[str]:
 
 # Explicit translation of the bridge plugin's wire status vocabulary
 # (see nicotine_plugin _determine_transfer_status) onto TransferStatusEnum.
+# Keys must cover every string _determine_transfer_status can emit — pinned
+# by tests/test_plugin_helpers.py::test_status_vocabularies_stay_in_sync.
 # Unmapped statuses become UNKNOWN instead of silently masquerading as QUEUED.
 _PLUGIN_STATUS_MAP: dict[str, TransferStatusEnum] = {
     "queued": TransferStatusEnum.QUEUED,
     "waiting": TransferStatusEnum.WAITING_FOR_UPLOAD,
-    "waiting_for_upload": TransferStatusEnum.WAITING_FOR_UPLOAD,
     "initializing": TransferStatusEnum.CONNECTING,
-    "connecting": TransferStatusEnum.CONNECTING,
     "establishing": TransferStatusEnum.CONNECTING,
     "getting_status": TransferStatusEnum.GETTING_STATUS,
     "downloading": TransferStatusEnum.DOWNLOADING,
@@ -68,6 +71,7 @@ _PLUGIN_STATUS_MAP: dict[str, TransferStatusEnum] = {
     "cancelled": TransferStatusEnum.FAILED,
     "disconnected": TransferStatusEnum.FAILED,
     "rejected": TransferStatusEnum.FAILED,
+    "unknown": TransferStatusEnum.UNKNOWN,
 }
 
 
@@ -183,11 +187,21 @@ class DesktopBridgeAdapter:
     @staticmethod
     def _parse_search_items(raw_results: list[dict[str, Any]]) -> list[SearchResultItem]:
         items: list[SearchResultItem] = []
+        dropped = 0
+        sample: Any = None
         for r in raw_results:
             try:
                 items.append(SearchResultItem(**r))
             except ValidationError:
-                continue
+                dropped += 1
+                if sample is None:
+                    sample = r
+        if dropped:
+            logger.warning(
+                "Bridge returned %d malformed search result(s); dropped (sample keys: %s)",
+                dropped,
+                sorted(sample.keys()) if isinstance(sample, dict) else type(sample).__name__,
+            )
         return items
 
     async def search(
@@ -233,6 +247,7 @@ class DesktopBridgeAdapter:
             return []
 
         items: list[DownloadStatusItem] = []
+        dropped = 0
         for d in raw_list:
             if not isinstance(d, dict):
                 continue
@@ -257,7 +272,10 @@ class DesktopBridgeAdapter:
                     )
                 )
             except (KeyError, TypeError, ValueError):
+                dropped += 1
                 continue
+        if dropped:
+            logger.warning("Bridge returned %d malformed download status item(s); dropped", dropped)
         return items
 
     async def clear_downloads(self) -> int:

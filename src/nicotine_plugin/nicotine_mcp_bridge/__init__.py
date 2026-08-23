@@ -226,7 +226,7 @@ def _determine_transfer_status(status_raw: Any, reason_str: str) -> str:
         TransferStatus.DISCONNECTED: "DISCONNECTED",
         TransferStatus.REJECTED: "REJECTED",
     }
-    status_str = status_mapping.get(status_raw, "QUEUED")
+    status_str = status_mapping.get(status_raw, "UNKNOWN")
     status_raw_str = str(status_raw).lower() if status_raw else ""
     failed_indicators = (
         "not shared",
@@ -280,10 +280,15 @@ def _parse_transfer_item(transfer: Any) -> dict[str, Any]:
 
 def _parse_gui_search_row(row: Any) -> dict[str, Any] | None:
     try:
+        vpath = str(row[1])
         return {
             "user": str(row[0]),
-            "virtual_path": str(row[1]),
-            "filename": str(row[1]).replace("/", "\\").rpartition("\\")[2],
+            "virtual_path": vpath,
+            # SearchResultItem requires `folder`; derive it the same way
+            # _parse_single_file_response does, or every row fails validation
+            # and the whole GUI fallback tier returns nothing.
+            "folder": vpath.replace("/", "\\").rpartition("\\")[0],
+            "filename": vpath.replace("/", "\\").rpartition("\\")[2],
             "size_bytes": int(row[2]),
             "extension": str(row[3]).lower(),
             "bitrate_kbps": int(row[4]) if row[4] else None,
@@ -337,7 +342,11 @@ class Plugin(BasePlugin):
 
     def _start_server(self) -> None:
         handler_class = _create_bridge_request_handler(self)
-        host = os.environ.get("NICOTINE_BRIDGE_HOST", "0.0.0.0")
+        # Bind loopback by default: the REST API is unauthenticated, so a
+        # wide bind would let anyone on the LAN search shares and enqueue
+        # downloads. Set NICOTINE_BRIDGE_HOST explicitly (e.g. the WSL
+        # gateway IP) only when a remote bind is genuinely required.
+        host = os.environ.get("NICOTINE_BRIDGE_HOST", "127.0.0.1")
         try:
             self._server = HTTPServer((host, BRIDGE_PORT), handler_class)
             self._server_thread = threading.Thread(
@@ -477,6 +486,11 @@ class Plugin(BasePlugin):
         """
         del min_bitrate, file_type, free_slot_only
         collected: list[dict[str, Any]] = []
+
+        # ponytail: listeners receive every file-search-response regardless of
+        # originating query token, so two overlapping searches can
+        # cross-contaminate results; fine for single-user local IPC, match on
+        # the search token if concurrent tool calls ever matter.
 
         def on_results(items: list[dict[str, Any]]) -> None:
             collected.extend(items)
