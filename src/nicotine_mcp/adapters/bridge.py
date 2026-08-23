@@ -40,11 +40,11 @@ def get_candidate_bridge_urls() -> list[str]:
     if explicit:
         return [explicit]
 
-    candidates = ["http://127.0.0.1:8088", "http://localhost:8088"]
+    candidates = ["http://127.0.0.1:8088", "http://localhost:8088"]  # NOSONAR local IPC
     if os.path.exists("/proc/version"):
         wsl_ip = _get_wsl_gateway_ip()
         if wsl_ip:
-            candidates.insert(0, f"http://{wsl_ip}:8088")
+            candidates.insert(0, f"http://{wsl_ip}:8088")  # NOSONAR local IPC
     return candidates
 
 
