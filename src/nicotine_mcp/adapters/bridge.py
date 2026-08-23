@@ -48,16 +48,36 @@ def get_candidate_bridge_urls() -> list[str]:
     return candidates
 
 
+# Explicit translation of the bridge plugin's wire status vocabulary
+# (see nicotine_plugin _determine_transfer_status) onto TransferStatusEnum.
+# Unmapped statuses become UNKNOWN instead of silently masquerading as QUEUED.
+_PLUGIN_STATUS_MAP: dict[str, TransferStatusEnum] = {
+    "queued": TransferStatusEnum.QUEUED,
+    "waiting": TransferStatusEnum.WAITING_FOR_UPLOAD,
+    "waiting_for_upload": TransferStatusEnum.WAITING_FOR_UPLOAD,
+    "initializing": TransferStatusEnum.CONNECTING,
+    "connecting": TransferStatusEnum.CONNECTING,
+    "establishing": TransferStatusEnum.CONNECTING,
+    "getting_status": TransferStatusEnum.GETTING_STATUS,
+    "downloading": TransferStatusEnum.DOWNLOADING,
+    "finished": TransferStatusEnum.FINISHED,
+    "paused": TransferStatusEnum.PAUSED,
+    "filtered": TransferStatusEnum.FILTERED,
+    "aborted": TransferStatusEnum.ABORTED,
+    "failed": TransferStatusEnum.FAILED,
+    "cancelled": TransferStatusEnum.FAILED,
+    "disconnected": TransferStatusEnum.FAILED,
+    "rejected": TransferStatusEnum.FAILED,
+}
+
+
 class DesktopBridgeAdapter:
     """Adapter communicating with the Nicotine+ Desktop bridge plugin via HTTP."""
 
     def __init__(self, base_url: str | None = None) -> None:
-        self._explicit_url = base_url
         self._base_url: str | None = base_url
 
     def resolve_candidate_urls(self) -> list[str]:
-        if self._explicit_url:
-            return [self._explicit_url]
         if self._base_url:
             return [self._base_url]
         return get_candidate_bridge_urls()
@@ -105,6 +125,19 @@ class DesktopBridgeAdapter:
         return await loop.run_in_executor(
             None, lambda: self.raw_http_request(path, method=method, data=data, timeout=timeout)
         )
+
+    def probe_bridge(self, timeout: float = 1.5) -> dict[str, Any]:
+        """Synchronously probe the bridge /status endpoint using full URL resolution.
+
+        Returns the status payload as a dict, or an empty dict when the bridge
+        is unreachable. Single source of truth for "where is the bridge and is
+        it alive" — reuse this instead of hand-rolling urllib calls.
+        """
+        try:
+            res = self.raw_http_request("status", timeout=timeout)
+        except NicotineBridgeError:
+            return {}
+        return res if isinstance(res, dict) else {}
 
     async def get_connection_status(self) -> ConnectionStatus:
         try:
@@ -176,14 +209,7 @@ class DesktopBridgeAdapter:
         raw_results = await self._fetch_raw_search_results(bridge_payload, timeout_seconds)
         return self._parse_search_items(raw_results)
 
-    async def enqueue_download(
-        self,
-        user: str,
-        virtual_path: str,
-        size_bytes: int = 0,
-        bitrate: int | None = None,
-    ) -> str:
-        del bitrate
+    async def enqueue_download(self, user: str, virtual_path: str, size_bytes: int = 0) -> str:
         res = await self._run_http(
             "download",
             method="POST",
@@ -211,12 +237,8 @@ class DesktopBridgeAdapter:
             if not isinstance(d, dict):
                 continue
             try:
-                st = str(d.get("status", "QUEUED")).lower()
-                status_enum = TransferStatusEnum.QUEUED
-                for member in TransferStatusEnum:
-                    if member.value == st:
-                        status_enum = member
-                        break
+                st = str(d.get("status", "")).lower()
+                status_enum = _PLUGIN_STATUS_MAP.get(st, TransferStatusEnum.UNKNOWN)
 
                 items.append(
                     DownloadStatusItem(
@@ -238,7 +260,6 @@ class DesktopBridgeAdapter:
                 continue
         return items
 
-    async def clear_downloads(self, clear_finished_only: bool = True) -> int:
-        del clear_finished_only
+    async def clear_downloads(self) -> int:
         res = await self._run_http("clear_finished", method="POST", data={}, timeout=4.0)
         return int(res.get("cleared_count", 0))

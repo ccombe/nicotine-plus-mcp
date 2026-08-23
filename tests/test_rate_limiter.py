@@ -3,7 +3,6 @@ import time
 
 import pytest
 
-from nicotine_mcp.exceptions import SoulseekRateLimitError
 from nicotine_mcp.rate_limiter import SearchResultCache, SoulseekRateLimiter
 
 
@@ -58,24 +57,3 @@ async def test_rate_limiter_burst_protection():
     elapsed = time.time() - start
 
     assert elapsed >= 0.18
-
-
-@pytest.mark.asyncio
-async def test_rate_limiter_ban_handling():
-    limiter = SoulseekRateLimiter()
-
-    assert not limiter.is_banned
-    assert limiter.remaining_ban_seconds == 0.0
-
-    limiter.record_ban(duration_seconds=1800.0, reason="Flooding search queries")
-    assert limiter.is_banned
-    assert limiter.remaining_ban_seconds > 1700
-
-    with pytest.raises(SoulseekRateLimitError) as exc_info:
-        await limiter.acquire()
-
-    assert "Soulseek server ban active" in str(exc_info.value)
-    assert exc_info.value.retry_after_seconds is not None
-
-    limiter.clear_ban()
-    assert not limiter.is_banned

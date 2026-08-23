@@ -18,6 +18,7 @@ class TransferStatusEnum(StrEnum):
     PAUSED = "paused"
     ABORTED = "aborted"
     FILTERED = "filtered"
+    UNKNOWN = "unknown"
 
 
 class SearchResultItem(BaseModel):

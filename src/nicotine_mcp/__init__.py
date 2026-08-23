@@ -1,7 +1,7 @@
 """Nicotine+ Model Context Protocol (MCP) Server."""
 
 from nicotine_mcp.engine import NicotineEngine
-from nicotine_mcp.exceptions import NicotineBridgeError, NicotineMCPError, SoulseekRateLimitError
+from nicotine_mcp.exceptions import NicotineBridgeError, NicotineMCPError
 from nicotine_mcp.ports import SoulseekClientPort
 from nicotine_mcp.rate_limiter import SearchResultCache, SoulseekRateLimiter
 from nicotine_mcp.types import (
@@ -13,7 +13,7 @@ from nicotine_mcp.types import (
     TransferStatusEnum,
 )
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "AutoDownloadSelection",
@@ -26,7 +26,6 @@ __all__ = [
     "SearchResultCache",
     "SearchResultItem",
     "SoulseekClientPort",
-    "SoulseekRateLimitError",
     "SoulseekRateLimiter",
     "TransferStatusEnum",
     "__version__",

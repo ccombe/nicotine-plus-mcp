@@ -25,7 +25,7 @@ class MockSoulseekAdapter:
         self.connected = connected
         self.username = username
         self.mock_results = mock_results or []
-        self.enqueued_downloads: list[tuple[str, str, int, int | None]] = []
+        self.enqueued_downloads: list[tuple[str, str, int]] = []
         self.downloads_status: list[DownloadStatusItem] = []
 
     async def get_connection_status(self) -> ConnectionStatus:
@@ -56,15 +56,9 @@ class MockSoulseekAdapter:
             if q_lower in item.filename.lower() or q_lower in item.virtual_path.lower()
         ]
 
-    async def enqueue_download(
-        self,
-        user: str,
-        virtual_path: str,
-        size_bytes: int = 0,
-        bitrate: int | None = None,
-    ) -> str:
+    async def enqueue_download(self, user: str, virtual_path: str, size_bytes: int = 0) -> str:
         await asyncio.sleep(0)
-        self.enqueued_downloads.append((user, virtual_path, size_bytes, bitrate))
+        self.enqueued_downloads.append((user, virtual_path, size_bytes))
         status_item = DownloadStatusItem(
             id=f"{user}:{virtual_path}",
             user=user,
@@ -85,9 +79,8 @@ class MockSoulseekAdapter:
         await asyncio.sleep(0)
         return list(self.downloads_status)
 
-    async def clear_downloads(self, clear_finished_only: bool = True) -> int:
+    async def clear_downloads(self) -> int:
         await asyncio.sleep(0)
-        del clear_finished_only
         count = len(self.downloads_status)
         self.downloads_status.clear()
         return count

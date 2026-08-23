@@ -45,7 +45,6 @@ async def test_engine_enqueue_download() -> None:
             user="uploader",
             virtual_path="Music/Track.mp3",
             size_bytes=5000000,
-            bitrate=320,
         )
         assert res == "uploader:Music/Track.mp3"
         mock_req.assert_called_once_with(
@@ -99,7 +98,7 @@ async def test_engine_get_downloads_status_and_clear() -> None:
         assert statuses[0].status == TransferStatusEnum.DOWNLOADING
         assert statuses[0].progress_percent == 50.0
 
-        cleared = await engine.clear_downloads(clear_finished_only=True)
+        cleared = await engine.clear_downloads()
         assert cleared == 1
 
 

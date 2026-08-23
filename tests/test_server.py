@@ -231,3 +231,29 @@ async def test_install_bridge_plugin_tool_error() -> None:
         data = json.loads(content.text)
         assert data["success"] is False
         assert "Permission denied" in data["error"]
+
+
+@pytest.mark.asyncio
+async def test_get_connection_status_tool_disconnected_injects_diagnostics() -> None:
+    """When disconnected, the tool runs bridge diagnostics off the event loop and injects them."""
+    mock_status = ConnectionStatus(
+        connected=False,
+        username="",
+        server_address="server.slsknet.org:2242",
+    )
+    fake_diag = {"bridge_responding": False, "recommendation": "Start Nicotine+ desktop app"}
+    with (
+        patch("nicotine_mcp.server.NicotineEngine.get_instance") as mock_get_instance,
+        patch("nicotine_mcp.server.diagnose_bridge", return_value=fake_diag) as mock_diag,
+    ):
+        mock_get_instance.return_value.get_connection_status = AsyncMock(return_value=mock_status)
+        result = await server.call_tool("get_connection_status", {})
+        assert isinstance(result, CallToolResult)
+        assert not result.is_error
+        content = result.content[0]
+        assert isinstance(content, TextContent)
+        data = json.loads(content.text)
+        assert data["connected"] is False
+        assert data["bridge_diagnostics"] == fake_diag
+        assert data["actionable_feedback"] == "Start Nicotine+ desktop app"
+        mock_diag.assert_called_once()
