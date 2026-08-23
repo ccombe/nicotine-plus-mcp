@@ -8,7 +8,6 @@ import pytest
 
 from nicotine_mcp.adapters import (
     DesktopBridgeAdapter,
-    HeadlessNicotineAdapter,
     MockSoulseekAdapter,
     create_adapter,
 )
@@ -22,31 +21,33 @@ def test_adapters_implement_soulseek_client_port() -> None:
     """Verify that all adapters satisfy the SoulseekClientPort Protocol."""
     mock_adapter = MockSoulseekAdapter()
     bridge_adapter = DesktopBridgeAdapter()
-    headless_adapter = HeadlessNicotineAdapter()
 
     assert isinstance(mock_adapter, SoulseekClientPort)
     assert isinstance(bridge_adapter, SoulseekClientPort)
-    assert isinstance(headless_adapter, SoulseekClientPort)
 
 
 def test_create_adapter_factory(monkeypatch: pytest.MonkeyPatch) -> None:
     """Test factory resolution via argument and environment variable."""
     assert isinstance(create_adapter("mock"), MockSoulseekAdapter)
-    assert isinstance(create_adapter("headless"), HeadlessNicotineAdapter)
     assert isinstance(create_adapter("bridge"), DesktopBridgeAdapter)
 
     monkeypatch.setenv("NICOTINE_BACKEND", "mock")
     assert isinstance(create_adapter(), MockSoulseekAdapter)
 
-    monkeypatch.setenv("NICOTINE_BACKEND", "headless")
-    assert isinstance(create_adapter(), HeadlessNicotineAdapter)
-
     monkeypatch.setenv("NICOTINE_BACKEND", "bridge")
     assert isinstance(create_adapter(), DesktopBridgeAdapter)
 
 
+def test_create_adapter_factory_rejects_unknown_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("NICOTINE_BACKEND", raising=False)
+    with pytest.raises(ValueError, match="Unknown NICOTINE_BACKEND"):
+        create_adapter("headless")
+
+
 @pytest.mark.asyncio
-async def test_engine_with_mock_adapter_end_to_end() -> None:
+async def test_engine_with_mock_adapter_end_to_end(fast_rate_limiter) -> None:
     """Test NicotineEngine orchestrator using MockSoulseekAdapter."""
     mock_item = SearchResultItem(
         user="mock_dj",
@@ -67,19 +68,17 @@ async def test_engine_with_mock_adapter_end_to_end() -> None:
         mock_results=[mock_item],
     )
 
-    engine = NicotineEngine(adapter=mock_adapter)
+    engine = NicotineEngine(adapter=mock_adapter, rate_limiter=fast_rate_limiter)
     assert engine.adapter is mock_adapter
 
-    status = engine.get_connection_status()
+    status = await engine.get_connection_status()
     assert status.connected is True
     assert status.username == "test_pro"
 
-    # Test search_and_rank
     results = await engine.search_and_rank("Nightcall")
     assert len(results) == 1
     assert results[0].filename == "Kavinsky - Nightcall.mp3"
 
-    # Test auto_find_and_download with mock
     selections = await engine.auto_find_and_download(
         queries=["Kavinsky - Nightcall", "ID - ID"],
         auto_queue=True,
@@ -89,37 +88,17 @@ async def test_engine_with_mock_adapter_end_to_end() -> None:
     assert selections[0].download_enqueued is True
     assert selections[1].matched is False  # Placeholder skipped
 
-    # Test downloads status and clear
-    downloads = engine.get_downloads_status()
+    downloads = await engine.get_downloads_status()
     assert len(downloads) == 1
     assert downloads[0].filename == "Kavinsky - Nightcall.mp3"
 
-    cleared = engine.clear_downloads()
+    cleared = await engine.clear_downloads()
     assert cleared == 1
-    assert len(engine.get_downloads_status()) == 0
+    assert len(await engine.get_downloads_status()) == 0
 
 
 @pytest.mark.asyncio
-async def test_headless_adapter_stubs() -> None:
-    """Test HeadlessNicotineAdapter stubs."""
-    headless = HeadlessNicotineAdapter()
-    status = headless.get_connection_status()
-    assert status.connected is False
-
-    with pytest.raises(NotImplementedError, match="Headless direct daemon mode"):
-        await headless.search("test")
-
-    with pytest.raises(NotImplementedError, match="Headless direct daemon mode"):
-        headless.enqueue_download("user", "path")
-
-    assert headless.get_downloads_status() == []
-    assert headless.clear_downloads() == 0
-
-
-@pytest.mark.asyncio
-async def test_desktop_bridge_adapter_custom_requester_full_flow(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_desktop_bridge_adapter_custom_requester_full_flow() -> None:
     """Test DesktopBridgeAdapter operations with a custom mock requester."""
     adapter = DesktopBridgeAdapter(base_url="http://127.0.0.1:8088")
 
@@ -176,9 +155,9 @@ async def test_desktop_bridge_adapter_custom_requester_full_flow(
             return {"cleared_count": 3}
         return {}
 
-    monkeypatch.setattr(adapter, "_raw_http_request", mock_requester)
+    adapter.raw_http_request = mock_requester  # ty: ignore[invalid-assignment]
 
-    status = adapter.get_connection_status()
+    status = await adapter.get_connection_status()
     assert status.connected is True
     assert status.username == "bridge_user"
     assert status.active_downloads_count == 2
@@ -187,19 +166,22 @@ async def test_desktop_bridge_adapter_custom_requester_full_flow(
     assert len(results) == 1
     assert results[0].filename == "Track.flac"
 
-    transfer_id = adapter.enqueue_download("remote_peer", "Music/Track.flac", size_bytes=35000000)
+    transfer_id = await adapter.enqueue_download(
+        "remote_peer", "Music/Track.flac", size_bytes=35000000
+    )
     assert transfer_id == "remote_peer:Music/Track.flac"
 
-    downloads = adapter.get_downloads_status()
+    downloads = await adapter.get_downloads_status()
     assert len(downloads) == 1
     assert downloads[0].filename == "Track.flac"
     assert downloads[0].progress_percent == 28.5
 
-    cleared = adapter.clear_downloads()
+    cleared = await adapter.clear_downloads()
     assert cleared == 3
 
 
-def test_desktop_bridge_adapter_error_handling(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.asyncio
+async def test_desktop_bridge_adapter_error_handling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Test error handling in DesktopBridgeAdapter."""
     adapter = DesktopBridgeAdapter()
 
@@ -209,19 +191,21 @@ def test_desktop_bridge_adapter_error_handling(monkeypatch: pytest.MonkeyPatch) 
         data: dict[str, Any] | None = None,
         timeout: float = 5.0,
     ) -> Any:
+        if path == "status":
+            raise NicotineBridgeError("Network down")
         if path == "download":
             return {"success": False, "message": "Disk full"}
         if path == "downloads":
             return {"error": "Internal bridge error"}
-        raise RuntimeError("Network down")
+        raise NicotineBridgeError("Unexpected endpoint")
 
-    monkeypatch.setattr(adapter, "_raw_http_request", fail_requester)
+    monkeypatch.setattr(adapter, "raw_http_request", fail_requester)
 
-    status = adapter.get_connection_status()
+    status = await adapter.get_connection_status()
     assert status.connected is False
 
     with pytest.raises(NicotineBridgeError, match="Disk full"):
-        adapter.enqueue_download("bad_user", "path")
+        await adapter.enqueue_download("bad_user", "path")
 
     with pytest.raises(NicotineBridgeError, match="Bridge downloads error"):
-        adapter.get_downloads_status()
+        await adapter.get_downloads_status()

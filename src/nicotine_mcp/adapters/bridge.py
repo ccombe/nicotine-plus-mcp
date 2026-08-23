@@ -9,6 +9,8 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from pydantic import ValidationError
+
 from nicotine_mcp.exceptions import NicotineBridgeError
 from nicotine_mcp.types import (
     ConnectionStatus,
@@ -28,7 +30,7 @@ def _get_wsl_gateway_ip() -> str | None:
                     gateway_hex = fields[2]
                     octets = [str(int(gateway_hex[i : i + 2], 16)) for i in (6, 4, 2, 0)]
                     return ".".join(octets)
-    except Exception:
+    except OSError:
         pass
     return None
 
@@ -38,12 +40,11 @@ def get_candidate_bridge_urls() -> list[str]:
     if explicit:
         return [explicit]
 
-    # Local IPC loopback endpoints for communicating with desktop plugin
-    candidates = ["http://127.0.0.1:8088", "http://localhost:8088"]  # NOSONAR
+    candidates = ["http://127.0.0.1:8088", "http://localhost:8088"]  # NOSONAR local IPC
     if os.path.exists("/proc/version"):
         wsl_ip = _get_wsl_gateway_ip()
         if wsl_ip:
-            candidates.insert(0, f"http://{wsl_ip}:8088")  # NOSONAR
+            candidates.insert(0, f"http://{wsl_ip}:8088")  # NOSONAR local IPC
     return candidates
 
 
@@ -54,30 +55,21 @@ class DesktopBridgeAdapter:
         self._explicit_url = base_url
         self._base_url: str | None = base_url
 
-    def _http_request(
-        self,
-        path: str,
-        method: str = "GET",
-        data: dict[str, Any] | None = None,
-        timeout: float = 5.0,
-    ) -> Any:
-        return self._raw_http_request(path, method=method, data=data, timeout=timeout)
-
-    def _resolve_candidate_urls(self) -> list[str]:
+    def resolve_candidate_urls(self) -> list[str]:
         if self._explicit_url:
             return [self._explicit_url]
         if self._base_url:
             return [self._base_url]
         return get_candidate_bridge_urls()
 
-    def _raw_http_request(
+    def raw_http_request(
         self,
         path: str,
         method: str = "GET",
         data: dict[str, Any] | None = None,
         timeout: float = 5.0,
     ) -> Any:
-        candidate_urls = self._resolve_candidate_urls()
+        candidate_urls = self.resolve_candidate_urls()
         last_err: Exception | None = None
         for base in candidate_urls:
             url = f"{base.rstrip('/')}/{path.lstrip('/')}"
@@ -93,7 +85,7 @@ class DesktopBridgeAdapter:
             except urllib.error.URLError as err:
                 last_err = err
                 continue
-            except Exception as err:
+            except (OSError, ValueError) as err:
                 raise NicotineBridgeError(f"Desktop client bridge error: {err}") from err
 
         raise NicotineBridgeError(
@@ -102,9 +94,21 @@ class DesktopBridgeAdapter:
             "'Nicotine+ MCP Bridge' plugin is enabled in Preferences -> Plugins."
         ) from last_err
 
-    def get_connection_status(self) -> ConnectionStatus:
+    async def _run_http(
+        self,
+        path: str,
+        method: str = "GET",
+        data: dict[str, Any] | None = None,
+        timeout: float = 5.0,
+    ) -> Any:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            None, lambda: self.raw_http_request(path, method=method, data=data, timeout=timeout)
+        )
+
+    async def get_connection_status(self) -> ConnectionStatus:
         try:
-            res = self._http_request("status", method="GET", timeout=3.0)
+            res = await self._run_http("status", method="GET", timeout=3.0)
             return ConnectionStatus(
                 connected=bool(res.get("connected", False)),
                 username=str(res.get("username", "")),
@@ -113,7 +117,7 @@ class DesktopBridgeAdapter:
                 active_downloads_count=int(res.get("active_downloads_count", 0)),
                 queued_downloads_count=int(res.get("queued_downloads_count", 0)),
             )
-        except Exception:
+        except (NicotineBridgeError, KeyError, TypeError, ValueError):
             return ConnectionStatus(
                 connected=False,
                 username="",
@@ -125,28 +129,21 @@ class DesktopBridgeAdapter:
 
     async def _fetch_raw_search_results(
         self,
-        loop: asyncio.AbstractEventLoop,
         bridge_payload: dict[str, object],
         timeout_seconds: float,
     ) -> list[dict[str, Any]]:
-        raw_results = await loop.run_in_executor(
-            None,
-            lambda: self._http_request(
-                "search",
-                method="POST",
-                data=bridge_payload,
-                timeout=timeout_seconds + 5.0,
-            ),
+        raw_results = await self._run_http(
+            "search",
+            method="POST",
+            data=bridge_payload,
+            timeout=timeout_seconds + 5.0,
         )
         if not raw_results:
             try:
-                gui_results = await loop.run_in_executor(
-                    None,
-                    lambda: self._http_request("gui_searches", method="GET", timeout=3.0),
-                )
+                gui_results = await self._run_http("gui_searches", method="GET", timeout=3.0)
                 if isinstance(gui_results, list) and gui_results:
                     return gui_results
-            except Exception:
+            except (NicotineBridgeError, OSError, ValueError):
                 pass
         return raw_results if isinstance(raw_results, list) else []
 
@@ -156,7 +153,7 @@ class DesktopBridgeAdapter:
         for r in raw_results:
             try:
                 items.append(SearchResultItem(**r))
-            except Exception:
+            except ValidationError:
                 continue
         return items
 
@@ -167,7 +164,6 @@ class DesktopBridgeAdapter:
         timeout_seconds: float = 6.0,
     ) -> list[SearchResultItem]:
         filter_opts = filter_opts or SearchFilter()
-        loop = asyncio.get_running_loop()
 
         bridge_payload: dict[str, object] = {"query": query, "timeout": timeout_seconds}
         if filter_opts.preferred_format:
@@ -177,10 +173,10 @@ class DesktopBridgeAdapter:
         if filter_opts.require_free_slot:
             bridge_payload["free_slot_only"] = True
 
-        raw_results = await self._fetch_raw_search_results(loop, bridge_payload, timeout_seconds)
+        raw_results = await self._fetch_raw_search_results(bridge_payload, timeout_seconds)
         return self._parse_search_items(raw_results)
 
-    def enqueue_download(
+    async def enqueue_download(
         self,
         user: str,
         virtual_path: str,
@@ -188,18 +184,23 @@ class DesktopBridgeAdapter:
         bitrate: int | None = None,
     ) -> str:
         del bitrate
-        res = self._http_request(
+        res = await self._run_http(
             "download",
             method="POST",
             data={"user": user, "virtual_path": virtual_path, "size": size_bytes},
             timeout=5.0,
         )
-        if not res.get("success", False):
-            raise NicotineBridgeError(res.get("message", "Failed to enqueue download"))
+        if not isinstance(res, dict) or not res.get("success", False):
+            message = (
+                res.get("message", "Failed to enqueue download")
+                if isinstance(res, dict)
+                else "Failed to enqueue download"
+            )
+            raise NicotineBridgeError(message)
         return f"{user}:{virtual_path}"
 
-    def get_downloads_status(self) -> list[DownloadStatusItem]:
-        raw_list = self._http_request("downloads", method="GET", timeout=4.0)
+    async def get_downloads_status(self) -> list[DownloadStatusItem]:
+        raw_list = await self._run_http("downloads", method="GET", timeout=4.0)
         if not isinstance(raw_list, list):
             if isinstance(raw_list, dict) and "error" in raw_list:
                 raise NicotineBridgeError(f"Bridge downloads error: {raw_list['error']}")
@@ -233,11 +234,11 @@ class DesktopBridgeAdapter:
                         error_message=d.get("error_message"),
                     )
                 )
-            except Exception:
+            except (KeyError, TypeError, ValueError):
                 continue
         return items
 
-    def clear_downloads(self, clear_finished_only: bool = True) -> int:
+    async def clear_downloads(self, clear_finished_only: bool = True) -> int:
         del clear_finished_only
-        res = self._http_request("clear_finished", method="POST", data={}, timeout=4.0)
+        res = await self._run_http("clear_finished", method="POST", data={}, timeout=4.0)
         return int(res.get("cleared_count", 0))

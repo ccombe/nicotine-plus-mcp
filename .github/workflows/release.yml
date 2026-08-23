@@ -5,22 +5,23 @@ on:
     branches:
       - master
       - main
-    tags:
-      - "v*"
 
-permissions:
-  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  auto-release:
-    name: Auto Release on PR Merge
-    runs-on: ubuntu-latest
+  build-binaries:
+    name: Test & Build Binary (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          fetch-depth: 0
 
       - name: Install uv with Cache
         uses: astral-sh/setup-uv@1edb52594c857e2b5b13128931090f0640537287 # v5.3.0
@@ -32,13 +33,51 @@ jobs:
       - name: Set up Python
         run: uv python install 3.11
 
-      - name: Verify Linting, Types & Tests
-        run: python scripts/ci_run.py all
+      - name: Sync, Test & Build Standalone Binary
+        run: python scripts/ci_run.py release
+
+      - name: Rename Binary for Release
+        shell: bash
+        run: |
+          SUFFIX="${{ runner.os }}-${{ runner.arch }}"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            mv dist/nicotine-mcp.exe "dist/nicotine-mcp-${SUFFIX}.exe"
+          else
+            mv dist/nicotine-mcp "dist/nicotine-mcp-${SUFFIX}"
+          fi
+
+      - name: Upload Binary Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nicotine-mcp-${{ runner.os }}-${{ runner.arch }}
+          path: dist/nicotine-mcp-*
+          if-no-files-found: error
+
+      - name: Upload Plugin Zip Artifact
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nicotine_mcp_bridge-plugin-zip
+          path: src/nicotine_plugin/nicotine_mcp_bridge.zip
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
 
       - name: Extract Version from pyproject.toml
         id: get_version
         run: |
-          VERSION=$(grep -m 1 '^version = ' pyproject.toml | cut -d '"' -f 2)
+          VERSION=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/nicotine_mcp/__init__.py)
           echo "VERSION=${VERSION}" >> $GITHUB_OUTPUT
           echo "Extracted version: ${VERSION}"
 
@@ -51,21 +90,19 @@ jobs:
             echo "Release $TAG_NAME already exists. Skipping release creation."
           else
             echo "exists=false" >> $GITHUB_OUTPUT
-            echo "Release $TAG_NAME does not exist. Proceeding with build & release."
+            echo "Release $TAG_NAME does not exist. Proceeding."
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Generate Commit Changelog
         if: steps.check_release.outputs.exists == 'false'
-        id: changelog
         run: |
           PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
           if [ -n "$PREV_TAG" ]; then
             echo "Previous tag: $PREV_TAG"
             COMMITS=$(git log "${PREV_TAG}..HEAD" --pretty=format:"* %s ([%h](https://github.com/${{ github.repository }}/commit/%H))" --no-merges)
           else
-            echo "No previous tag found, getting full history"
             COMMITS=$(git log --pretty=format:"* %s ([%h](https://github.com/${{ github.repository }}/commit/%H))" --no-merges -n 25)
           fi
           {
@@ -88,11 +125,12 @@ jobs:
             git push origin "$TAG_NAME"
           fi
 
-      - name: Build Standalone Executable & Package (Wheel, Sdist & Binaries)
+      - name: Download All Build Artifacts
         if: steps.check_release.outputs.exists == 'false'
-        run: |
-          python scripts/ci_run.py build
-          cp dist/nicotine-mcp dist/nicotine-mcp-linux-x86_64 || true
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
 
       - name: Create GitHub Release with Changelog
         if: steps.check_release.outputs.exists == 'false'
@@ -102,6 +140,5 @@ jobs:
           name: "Release v${{ steps.get_version.outputs.VERSION }}"
           body: ${{ env.CHANGELOG }}
           files: |
-            dist/*
-            src/nicotine_plugin/nicotine_mcp_bridge.zip
+            dist/**
           generate_release_notes: true

@@ -4,32 +4,34 @@ from unittest.mock import patch
 
 import pytest
 
-from nicotine_mcp.engine import (
-    NicotineBridgeError,
-    NicotineEngine,
-)
+from nicotine_mcp.engine import NicotineEngine
+from nicotine_mcp.exceptions import NicotineBridgeError
 from nicotine_mcp.install_plugin import install_plugin
 
 
 def test_engine_singleton_and_init() -> None:
+    NicotineEngine.reset_instance()
     engine = NicotineEngine.get_instance()
     assert engine is not None
     assert engine._custom_bridge_url is None
 
 
-def test_engine_get_connection_status_bridge_offline() -> None:
+@pytest.mark.asyncio
+async def test_engine_get_connection_status_bridge_offline() -> None:
     engine = NicotineEngine(bridge_url="http://127.0.0.1:9999")
-    status = engine.get_connection_status()
+    status = await engine.get_connection_status()
     assert status.connected is False
     assert status.active_downloads_count == 0
 
 
-def test_engine_http_request_error() -> None:
-    engine = NicotineEngine(bridge_url="http://127.0.0.1:9999")
+def test_adapter_http_request_error() -> None:
+    from nicotine_mcp.adapters import DesktopBridgeAdapter
+
+    adapter = DesktopBridgeAdapter(base_url="http://127.0.0.1:9999")
     with pytest.raises(
         NicotineBridgeError, match="Unable to connect to Nicotine\\+ desktop client"
     ):
-        engine._http_request("status", timeout=0.1)
+        adapter.raw_http_request("status", timeout=0.1)
 
 
 def test_install_plugin_flow(tmp_path: Path) -> None:
@@ -113,33 +115,40 @@ def test_wsl_windows_plugins_dir_detection(tmp_path: Path) -> None:
         assert "testuser" in str(detected)
 
 
-def test_engine_enqueue_download_raises_on_failure() -> None:
+def test_engine_enqueue_download_raises_on_failure(fast_rate_limiter) -> None:
     """enqueue_download must raise NicotineBridgeError when bridge returns success=false."""
-    engine = NicotineEngine()
+    import asyncio
+
+    engine = NicotineEngine(rate_limiter=fast_rate_limiter)
     with patch.object(
         engine.adapter,
-        "_raw_http_request",
+        "raw_http_request",
         return_value={"success": False, "message": "User is offline"},
     ):
         with pytest.raises(NicotineBridgeError, match="User is offline"):
-            engine.enqueue_download(user="offline_user", virtual_path="Music/Track.mp3")
+            asyncio.run(
+                engine.enqueue_download(user="offline_user", virtual_path="Music/Track.mp3")
+            )
 
 
-def test_search_and_rank_forwards_filter_params() -> None:
+def test_search_and_rank_forwards_filter_params(fast_rate_limiter) -> None:
     """search_and_rank must include file_type, min_bitrate, free_slot_only in the POST body."""
     import asyncio
 
-    engine = NicotineEngine()
+    engine = NicotineEngine(rate_limiter=fast_rate_limiter)
     captured: list[dict[str, Any]] = []
 
     def fake_http(
         endpoint: str, method: str = "GET", data: Any = None, timeout: float = 10.0
-    ) -> list[Any]:
+    ) -> list[Any] | dict[str, Any]:
         if endpoint == "search":
             captured.append(data or {})
-        return []
+            return []
+        if endpoint == "status":
+            return {"connected": True, "username": "me"}
+        return {}
 
-    with patch.object(engine.adapter, "_raw_http_request", side_effect=fake_http):
+    with patch.object(engine.adapter, "raw_http_request", side_effect=fake_http):
         from nicotine_mcp.types import SearchFilter
 
         asyncio.run(

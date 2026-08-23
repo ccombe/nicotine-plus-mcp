@@ -130,7 +130,7 @@ def _update_enabled_plugins_line(line_val: str) -> str:
             current_list.append("nicotine_mcp_bridge")
             return f"enabled = {repr(current_list)}"
         return line_val
-    except Exception:
+    except (ValueError, SyntaxError):
         return "enabled = ['nicotine_mcp_bridge']"
 
 
@@ -175,7 +175,7 @@ def enable_plugin_in_config(config_path: Path | None = None) -> bool:
         updated_lines = _inject_or_update_plugins_section(content.splitlines())
         cfg_file.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
         return True
-    except Exception:
+    except (OSError, ValueError, SyntaxError):
         return False
 
 
@@ -194,7 +194,7 @@ def is_plugin_enabled_in_config(config_path: Path | None = None) -> bool:
                 current_list = ast.literal_eval(val_str)
                 return isinstance(current_list, list) and "nicotine_mcp_bridge" in current_list
         return False
-    except Exception:
+    except (OSError, ValueError, SyntaxError):
         return False
 
 
@@ -213,7 +213,7 @@ def diagnose_bridge() -> dict[str, Any]:
         with urllib.request.urlopen(req, timeout=1.5) as resp:
             status_data = json.loads(resp.read().decode("utf-8"))
             bridge_responding = True
-    except Exception:
+    except (OSError, ValueError):
         pass
 
     if bridge_responding:

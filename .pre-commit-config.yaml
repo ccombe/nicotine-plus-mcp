@@ -4,9 +4,7 @@ repos:
     rev: v5.0.0
     hooks:
       - id: trailing-whitespace
-        exclude: ^src/pynicotine/
       - id: end-of-file-fixer
-        exclude: ^src/pynicotine/
       - id: check-yaml
       - id: check-added-large-files
 

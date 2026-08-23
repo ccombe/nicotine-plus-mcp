@@ -1,11 +1,19 @@
 """Unit and lifecycle tests for NicotineEngine async search, download queueing, and status retrieval."""
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from nicotine_mcp.engine import NicotineEngine
-from nicotine_mcp.types import SearchResultItem, TransferStatusEnum
+from nicotine_mcp.types import ConnectionStatus, SearchResultItem, TransferStatusEnum
+
+
+def _fake_connection_status() -> ConnectionStatus:
+    return ConnectionStatus(
+        connected=True,
+        username="desktop_user",
+        server_address="server.slsknet.org:2242",
+    )
 
 
 @pytest.mark.asyncio
@@ -19,8 +27,8 @@ async def test_engine_get_connection_status_success() -> None:
         "active_downloads_count": 2,
         "queued_downloads_count": 1,
     }
-    with patch.object(engine.adapter, "_raw_http_request", return_value=mock_status_payload):
-        status = engine.get_connection_status()
+    with patch.object(engine.adapter, "raw_http_request", return_value=mock_status_payload):
+        status = await engine.get_connection_status()
         assert status.connected is True
         assert status.username == "desktop_user"
         assert status.active_downloads_count == 2
@@ -31,9 +39,9 @@ async def test_engine_get_connection_status_success() -> None:
 async def test_engine_enqueue_download() -> None:
     engine = NicotineEngine()
     with patch.object(
-        engine.adapter, "_raw_http_request", return_value={"success": True}
+        engine.adapter, "raw_http_request", return_value={"success": True}
     ) as mock_req:
-        res = engine.enqueue_download(
+        res = await engine.enqueue_download(
             user="uploader",
             virtual_path="Music/Track.mp3",
             size_bytes=5000000,
@@ -82,22 +90,22 @@ async def test_engine_get_downloads_status_and_clear() -> None:
 
     with patch.object(
         engine.adapter,
-        "_raw_http_request",
+        "raw_http_request",
         side_effect=[mock_downloads_payload, {"cleared_count": 1}],
     ):
-        statuses = engine.get_downloads_status()
+        statuses = await engine.get_downloads_status()
         assert len(statuses) == 2
         assert statuses[0].user == "uploader"
         assert statuses[0].status == TransferStatusEnum.DOWNLOADING
         assert statuses[0].progress_percent == 50.0
 
-        cleared = engine.clear_downloads(clear_finished_only=True)
+        cleared = await engine.clear_downloads(clear_finished_only=True)
         assert cleared == 1
 
 
 @pytest.mark.asyncio
-async def test_engine_search_and_rank() -> None:
-    engine = NicotineEngine()
+async def test_engine_search_and_rank(fast_rate_limiter) -> None:
+    engine = NicotineEngine(rate_limiter=fast_rate_limiter)
     raw_search_items = [
         {
             "user": "peer1",
@@ -112,7 +120,16 @@ async def test_engine_search_and_rank() -> None:
             "upload_speed_bps": 500000,
         }
     ]
-    with patch.object(engine.adapter, "_raw_http_request", return_value=raw_search_items):
+    with (
+        patch.object(
+            engine.adapter,
+            "raw_http_request",
+            side_effect=[
+                raw_search_items,
+                {"connected": True, "username": "desktop_user"},
+            ],
+        ),
+    ):
         ranked = await engine.search_and_rank(query="Track", max_results=10)
         assert len(ranked) == 1
         assert ranked[0].filename == "Track.mp3"
@@ -120,8 +137,8 @@ async def test_engine_search_and_rank() -> None:
 
 
 @pytest.mark.asyncio
-async def test_engine_auto_find_and_download_flow() -> None:
-    engine = NicotineEngine()
+async def test_engine_auto_find_and_download_flow(fast_rate_limiter) -> None:
+    engine = NicotineEngine(rate_limiter=fast_rate_limiter)
     mock_item = SearchResultItem(
         user="uploader1",
         virtual_path="Music/Track.mp3",
@@ -135,8 +152,13 @@ async def test_engine_auto_find_and_download_flow() -> None:
         upload_speed_bps=500000,
     )
     with (
-        patch.object(engine, "search_and_rank", return_value=[mock_item]),
-        patch.object(engine, "enqueue_download", return_value="uploader1:Music/Track.mp3"),
+        patch.object(engine, "search_and_rank", new=AsyncMock(return_value=[mock_item])),
+        patch.object(engine, "enqueue_download", new=AsyncMock(return_value="ok")),
+        patch.object(
+            engine,
+            "get_connection_status",
+            new=AsyncMock(return_value=_fake_connection_status()),
+        ),
     ):
         selections = await engine.auto_find_and_download(queries=["Track"])
         assert len(selections) == 1
@@ -147,9 +169,11 @@ async def test_engine_auto_find_and_download_flow() -> None:
 
 
 @pytest.mark.asyncio
-async def test_engine_auto_find_and_download_batch_with_invalid_and_missing_entries() -> None:
+async def test_engine_auto_find_and_download_batch_with_invalid_and_missing_entries(
+    fast_rate_limiter,
+) -> None:
     """Test searching for multiple items where some succeed, some have no results (ID - ID), and some are empty."""
-    engine = NicotineEngine()
+    engine = NicotineEngine(rate_limiter=fast_rate_limiter)
 
     track1_item = SearchResultItem(
         user="daft_fan",
@@ -198,7 +222,12 @@ async def test_engine_auto_find_and_download_batch_with_invalid_and_missing_entr
 
     with (
         patch.object(engine, "search_and_rank", side_effect=mock_search_and_rank),
-        patch.object(engine, "enqueue_download", return_value="ok"),
+        patch.object(engine, "enqueue_download", new=AsyncMock(return_value="ok")),
+        patch.object(
+            engine,
+            "get_connection_status",
+            new=AsyncMock(return_value=_fake_connection_status()),
+        ),
     ):
         selections = await engine.auto_find_and_download(queries=queries)
 
@@ -252,12 +281,14 @@ def test_nicotine_bridge_url_env_var_takes_priority(monkeypatch: pytest.MonkeyPa
 
 
 def test_nicotine_bridge_url_env_var_used_for_request(monkeypatch: pytest.MonkeyPatch) -> None:
-    """When NICOTINE_BRIDGE_URL is set, NicotineEngine uses it and not localhost."""
+    """When NICOTINE_BRIDGE_URL is set, the adapter uses it and not localhost."""
+    from nicotine_mcp.adapters import DesktopBridgeAdapter
+
     monkeypatch.setenv("NICOTINE_BRIDGE_URL", "http://10.0.0.1:8088")
-    engine = NicotineEngine()  # fresh instance, no cached URL
+    adapter = DesktopBridgeAdapter()
     with patch("urllib.request.urlopen", side_effect=Exception("should not reach")) as mock_open:
         try:
-            engine._http_request("status", timeout=0.01)
+            adapter.raw_http_request("status", timeout=0.01)
         except Exception:
             pass
         # The URL attempted must start with the env var host

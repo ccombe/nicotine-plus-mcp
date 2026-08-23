@@ -12,6 +12,7 @@ build/
 develop-eggs/
 dist/
 downloads/
+*.zip
 eggs/
 .eggs/
 lib/
@@ -42,6 +43,12 @@ venv.bak/
 htmlcov/
 coverage.xml
 .mypy_cache/
+
+# Vendored upstream reference only (not part of the package)
+src/pynicotine/
+
+# Runtime data folder created by pynicotine when NICOTINE_DATA_HOME is unset
+${NICOTINE_DATA_HOME}/
 
 # OS and IDE artifacts
 .DS_Store

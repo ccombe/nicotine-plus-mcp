@@ -53,8 +53,10 @@ The abstract contract and boundary protocol representing any backend capable of 
 A concrete implementation of `SoulseekClientPort`:
 
 - **Desktop Bridge Adapter**: Communicates over local HTTP REST with the Nicotine+ GUI application bridge plugin.
-- **Headless Adapter**: Drives an embedded headless Soulseek daemon directly without requiring a desktop GUI.
 - **Mock Adapter**: In-memory, deterministic implementation used for fast offline unit testing.
+
+> A Headless Adapter (direct embedded daemon, no desktop GUI) is a planned future backend;
+> it is intentionally not implemented yet and `NICOTINE_BACKEND=headless` is rejected by the factory.
 
 ### 3. Driving Adapter
 
