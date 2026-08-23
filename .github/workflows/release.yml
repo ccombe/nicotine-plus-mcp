@@ -47,7 +47,7 @@ jobs:
           fi
 
       - name: Upload Binary Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nicotine-mcp-${{ runner.os }}-${{ runner.arch }}
           path: dist/nicotine-mcp-*
@@ -55,7 +55,7 @@ jobs:
 
       - name: Upload Plugin Zip Artifact
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nicotine_mcp_bridge-plugin-zip
           path: src/nicotine_plugin/nicotine_mcp_bridge.zip
