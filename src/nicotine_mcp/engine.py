@@ -27,11 +27,7 @@ from nicotine_mcp.types import (
     SearchResultItem,
 )
 
-__all__ = [
-    "NicotineEngine",
-    "SearchResultCache",
-    "SoulseekRateLimiter",
-]
+__all__ = ["NicotineEngine"]
 
 
 class NicotineEngine:
@@ -62,6 +58,8 @@ class NicotineEngine:
             min_interval_seconds=3.5, jitter_range=(0.1, 0.5)
         )
         self._search_cache = search_cache or SearchResultCache()
+        self._exclude_user: str | None = None
+        self._exclude_user_resolved = False
 
     @property
     def adapter(self) -> SoulseekClientPort:
@@ -84,9 +82,14 @@ class NicotineEngine:
         bridge_url: str | None = None,
         adapter: SoulseekClientPort | None = None,
     ) -> NicotineEngine:
-        """Returns or instantiates a thread-safe singleton NicotineEngine."""
+        """Returns or instantiates a thread-safe singleton NicotineEngine.
+
+        Passing either ``adapter`` or ``bridge_url`` constructs a fresh engine
+        and replaces the singleton; calling with no arguments reuses the
+        existing instance.
+        """
         with cls._lock:
-            if cls._instance is None or adapter is not None:
+            if cls._instance is None or adapter is not None or bridge_url is not None:
                 cls._instance = cls(bridge_url=bridge_url, adapter=adapter)
             return cls._instance
 
@@ -135,11 +138,20 @@ class NicotineEngine:
         return ranked[:max_results]
 
     async def _resolve_exclude_user(self) -> str | None:
-        """Returns the local client's username so its own shares are excluded from results."""
+        """Returns the local client's username so its own shares are excluded from results.
+
+        Memoized after the first successful fetch — a username essentially never
+        changes mid-session, so repeated searches pay no extra status round-trip.
+        Failed fetches are not memoized (they retry next search, returning None).
+        """
+        if self._exclude_user_resolved:
+            return self._exclude_user
         try:
-            return (await self.get_connection_status()).username or None
+            self._exclude_user = (await self.get_connection_status()).username or None
+            self._exclude_user_resolved = True
         except Exception:
             return None
+        return self._exclude_user
 
     async def enqueue_download(self, user: str, virtual_path: str, size_bytes: int = 0) -> str:
         """Enqueues a file directly into the client transfer queue."""
