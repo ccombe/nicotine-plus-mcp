@@ -1,0 +1,48 @@
+name: Dependabot Auto-Merge
+
+on:
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge-when-green:
+    # Private/free plans cannot use native auto-merge, so this job waits for
+    # every check on the PR to complete successfully and then merges directly.
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Wait for all checks to pass, then squash-merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          deadline=$(( $(date +%s) + 1800 ))
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            sleep 30
+            if ! gh pr checks "$PR_NUMBER" >checks.txt 2>&1; then
+              if grep -qE "\bfail\b" checks.txt; then
+                echo "::error::Checks failed on PR #$PR_NUMBER — not merging."
+                cat checks.txt
+                exit 1
+              fi
+              echo "No checks reported yet, waiting..."
+              continue
+            fi
+            if grep -qE "\bpending\b|\bin_progress\b" checks.txt; then
+              echo "Checks still running..."
+              continue
+            fi
+            echo "All checks passed:"
+            cat checks.txt
+            gh pr merge "$PR_NUMBER" --squash
+            exit 0
+          done
+          echo "::error::Timed out waiting for checks on PR #$PR_NUMBER."
+          exit 1
