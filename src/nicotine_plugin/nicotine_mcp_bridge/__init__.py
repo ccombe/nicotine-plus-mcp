@@ -115,7 +115,9 @@ def _handle_bridge_post(
 
 def _create_bridge_request_handler(plugin_instance: Plugin) -> type[BaseHTTPRequestHandler]:
     class BridgeHTTPRequestHandler(BaseHTTPRequestHandler):
-        def log_message(self, fmt: str, *args: object) -> None:  # ty: ignore[invalid-method-override,missing-override-decorator]
+        def log_message(  # ty: ignore[invalid-method-override,missing-override-decorator]
+            self, fmt: str, *args: object
+        ) -> None:
             """Suppress default BaseHTTPRequestHandler stderr logging on local IPC requests."""
 
         def _send_json(self, status_code: int, data: object) -> None:

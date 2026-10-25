@@ -137,7 +137,9 @@ def _dispatch_post(path: str, body: dict[str, object]) -> tuple[int, object]:
 
 def _make_handler(log_path: str) -> type[BaseHTTPRequestHandler]:
     class StubBridgeHandler(BaseHTTPRequestHandler):
-        def log_message(self, fmt: str, *args: object) -> None:  # ty: ignore[invalid-method-override,missing-override-decorator]
+        def log_message(  # ty: ignore[invalid-method-override,missing-override-decorator]
+            self, fmt: str, *args: object
+        ) -> None:
             """Suppress default stderr HTTP logging in the verification stub."""
 
         def _send(self, code: int, payload: object) -> None:

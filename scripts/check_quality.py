@@ -176,7 +176,8 @@ def main() -> int:
     print("=" * 88)
     print(
         f"Functions: {len(metrics)} | Avg CC: {avg_cc:.1f} | Avg CRAP: {avg_crap:.1f} | "
-        f"Max CRAP: {max_crap:.1f} | Type Coverage: {type_cov_pct:.1f}% ({annotated}/{total_slots}) | "
+        f"Max CRAP: {max_crap:.1f} | "
+        f"Type Coverage: {type_cov_pct:.1f}% ({annotated}/{total_slots}) | "
         f"Explicit Any: {len(any_locations)}"
     )
     print("-" * 88)
