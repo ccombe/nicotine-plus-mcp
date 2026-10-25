@@ -48,9 +48,9 @@ def test_install_plugin_missing_source(tmp_path: Path) -> None:
     with (
         patch("nicotine_mcp.install_plugin.get_nicotine_plugins_dir", return_value=tmp_path),
         patch("nicotine_mcp.install_plugin.Path.exists", return_value=False),
+        pytest.raises(FileNotFoundError, match="Bundled plugin not found"),
     ):
-        with pytest.raises(FileNotFoundError, match="Bundled plugin not found"):
-            install_plugin()
+        install_plugin()
 
 
 def test_get_nicotine_plugins_dir_platforms(
@@ -120,15 +120,15 @@ def test_engine_enqueue_download_raises_on_failure(fast_rate_limiter) -> None:
     import asyncio
 
     engine = NicotineEngine(rate_limiter=fast_rate_limiter)
-    with patch.object(
-        engine.adapter,
-        "raw_http_request",
-        return_value={"success": False, "message": "User is offline"},
+    with (
+        patch.object(
+            engine.adapter,
+            "raw_http_request",
+            return_value={"success": False, "message": "User is offline"},
+        ),
+        pytest.raises(NicotineBridgeError, match="User is offline"),
     ):
-        with pytest.raises(NicotineBridgeError, match="User is offline"):
-            asyncio.run(
-                engine.enqueue_download(user="offline_user", virtual_path="Music/Track.mp3")
-            )
+        asyncio.run(engine.enqueue_download(user="offline_user", virtual_path="Music/Track.mp3"))
 
 
 def test_search_and_rank_sends_query_and_timeout(fast_rate_limiter) -> None:

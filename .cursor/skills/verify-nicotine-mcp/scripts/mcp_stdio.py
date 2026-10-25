@@ -25,14 +25,16 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
+from typing import IO
 
 
-def _build_requests(specs: list[str]) -> list[dict]:
+def _build_requests(specs: list[str]) -> list[dict[str, object]]:
     """Build the full JSON-RPC conversation: handshake + requested calls."""
-    reqs = [
+    reqs: list[dict[str, object]] = [
         {
             "jsonrpc": "2.0",
             "id": 1,
@@ -67,63 +69,75 @@ def _build_requests(specs: list[str]) -> list[dict]:
     return reqs
 
 
+def _write_jsonrpc(stdin: IO[str], msg: dict[str, object]) -> None:
+    stdin.write(json.dumps(msg) + "\n")
+    stdin.flush()
+
+
+def _exchange_requests(
+    stdin: IO[str],
+    stdout: IO[str],
+    reqs: list[dict[str, object]],
+    deadline: float,
+) -> tuple[int, int]:
+    expected_reqs = [r for r in reqs if r.get("id") is not None]
+    total_expected = len(expected_reqs)
+    pending = iter(expected_reqs)
+    current: dict[str, object] | None = next(pending, None)
+    seen = 0
+
+    _write_jsonrpc(stdin, reqs[0])
+    _write_jsonrpc(stdin, reqs[1])
+
+    while seen < total_expected and time.time() < deadline and current is not None:
+        line = stdout.readline()
+        if not line:
+            break
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            resp = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(resp, dict) and resp.get("id") == current.get("id"):
+            seen += 1
+            print(json.dumps(resp))
+            current = next(pending, None)
+            if current is not None:
+                _write_jsonrpc(stdin, current)
+
+    return seen, total_expected
+
+
 def main() -> None:
     specs = sys.argv[1:]
     if not specs:
         sys.exit(__doc__)
     reqs = _build_requests(specs)
 
-    env = dict(os.environ)
-    proc = subprocess.Popen(
-        ["uv", "run", "nicotine-mcp", "--transport", "stdio"],
+    uv_bin = shutil.which("uv") or "uv"
+    proc = subprocess.Popen(  # skipcq: BAN-B607
+        [uv_bin, "run", "nicotine-mcp", "--transport", "stdio"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
-        env=env,
+        env=dict(os.environ),
         cwd=os.environ.get("VERIFY_REPO_ROOT", os.getcwd()),
     )
-    assert proc.stdin is not None and proc.stdout is not None
+    if proc.stdin is None or proc.stdout is None:
+        proc.kill()
+        raise RuntimeError("Failed to open stdio pipes to nicotine-mcp")
 
-    expected_ids = [r["id"] for r in reqs if r.get("id") is not None]
     try:
-        # Sequential send-and-wait, like a real MCP client: each request is
-        # written only after the previous one's response arrived. Pipelining
-        # would make the server process tools concurrently and invalidate
-        # cache/rate-limit observations.
         deadline = time.time() + float(os.environ.get("VERIFY_TIMEOUT", "30"))
-        seen = 0
-        pending = iter([r for r in reqs if r.get("id") is not None])
-        current = next(pending)
-
-        def write(msg: dict) -> None:
-            proc.stdin.write(json.dumps(msg) + "\n")
-            proc.stdin.flush()
-
-        # handshake
-        write(reqs[0])
-        write(reqs[1])
-
-        while seen < len(expected_ids) and time.time() < deadline:
-            line = proc.stdout.readline()
-            if not line:
-                break
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                resp = json.loads(line)
-            except json.JSONDecodeError:
-                continue  # non-protocol noise
-            if isinstance(resp, dict) and resp.get("id") == current["id"]:
-                seen += 1
-                print(json.dumps(resp))
-                current = next(pending, None)
-                if current is not None:
-                    write(current)
-        if seen < len(expected_ids):
-            print(json.dumps({"error": f"only {seen}/{len(expected_ids)} responses in time"}),
-                  file=sys.stderr)
+        seen, total_expected = _exchange_requests(proc.stdin, proc.stdout, reqs, deadline)
+        if seen < total_expected:
+            print(
+                json.dumps({"error": f"only {seen}/{total_expected} responses in time"}),
+                file=sys.stderr,
+            )
             sys.exit(1)
     finally:
         proc.kill()

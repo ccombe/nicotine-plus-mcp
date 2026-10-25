@@ -45,5 +45,6 @@ class BasePlugin:
             self.config = getattr(args[0], "config", None)  # ty: ignore[invalid-assignment]
             self.core = getattr(args[0], "core", None)  # ty: ignore[invalid-assignment]
 
-    def log(self, message: object) -> None:
+    @staticmethod
+    def log(message: object) -> None:
         print(message)

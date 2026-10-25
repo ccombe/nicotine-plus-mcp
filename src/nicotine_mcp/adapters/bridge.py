@@ -121,10 +121,12 @@ class DesktopBridgeAdapter:
 
         for base in candidate_urls:
             url = f"{base.rstrip('/')}/{path.lstrip('/')}"
+            if not url.startswith(("http://", "https://")):
+                raise NicotineBridgeError(f"Unsupported URL scheme: {url}")
             req = urllib.request.Request(url, data=body, headers=headers, method=method)
 
             try:
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:  # skipcq: BAN-B310
                     raw = resp.read().decode("utf-8")
                     return json.loads(raw) if raw else {}
             except urllib.error.URLError as err:

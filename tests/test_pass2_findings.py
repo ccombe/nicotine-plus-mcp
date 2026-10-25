@@ -118,13 +118,16 @@ class _CountingStatusAdapter:
     async def search(self, query: str, timeout_seconds: float = 6.0):
         return list(self.search_results)
 
-    async def enqueue_download(self, user: str, virtual_path: str, size_bytes: int = 0):
+    @staticmethod
+    async def enqueue_download(user: str, virtual_path: str, size_bytes: int = 0):
         return f"{user}:{virtual_path}"
 
-    async def get_downloads_status(self):
+    @staticmethod
+    async def get_downloads_status():
         return []
 
-    async def clear_downloads(self):
+    @staticmethod
+    async def clear_downloads():
         return 0
 
 

@@ -5,10 +5,69 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
+
+
+def _extract_text_blocks(content: Sequence[object] | None) -> list[str]:
+    if content is None:
+        return []
+    return [str(c.text) for c in content if hasattr(c, "text")]
+
+
+def _print_search_content(text_blocks: Sequence[str]) -> None:
+    for text in text_blocks:
+        try:
+            parsed = json.loads(text)
+            if not isinstance(parsed, list):
+                print(f"   Search output: {text}")
+                continue
+            print(f"   Found {len(parsed)} results:")
+            for i, r in enumerate(parsed[:5], 1):
+                if isinstance(r, dict):
+                    speed_kb = int(r.get("upload_speed_bps", 0) or 0) // 1024
+                    print(
+                        f"     {i}. {r.get('filename')} (User: {r.get('user')}, "
+                        f"Bitrate: {r.get('bitrate_kbps')}kbps, Speed: {speed_kb} KB/s)"
+                    )
+        except Exception:
+            print(f"   Search output: {text}")
+
+
+async def _exercise_session(session: ClientSession, search_query: str | None) -> None:
+    print("⏳ Initializing MCP session...")
+    await session.initialize()
+    print("✅ MCP Session Initialized!")
+
+    tools_response = await session.list_tools()
+    tool_names = [t.name for t in tools_response.tools]
+    print(f"\n📦 Registered Tools ({len(tool_names)}):")
+    for name in tool_names:
+        print(f"   • {name}")
+
+    print("\n🔍 Calling 'get_connection_status'...")
+    status_result = await session.call_tool("get_connection_status")
+    for text in _extract_text_blocks(status_result.content):
+        print(f"   Status Response: {text}")
+
+    print("\n📥 Calling 'get_downloads_status'...")
+    downloads_result = await session.call_tool("get_downloads_status")
+    download_texts = _extract_text_blocks(downloads_result.content)
+    for text in download_texts:
+        print(f"   Downloads: {text}")
+    if not download_texts:
+        print("   Downloads: [] (No active or queued transfers)")
+
+    if search_query is not None and search_query != "":
+        print(f"\n🔎 Searching for '{search_query}'...")
+        search_result = await session.call_tool(
+            "search_tracks",
+            {"query": search_query, "timeout_seconds": 8.0, "max_results": 10},
+        )
+        _print_search_content(_extract_text_blocks(search_result.content))
 
 
 async def run_client_test(
@@ -18,9 +77,9 @@ async def run_client_test(
 ) -> None:
     workspace_root = Path(__file__).resolve().parent.parent
     env_vars: dict[str, str] = {}
-    if username:
+    if username is not None and username != "":
         env_vars["SOULSEEK_USERNAME"] = username
-    if password:
+    if password is not None and password != "":
         env_vars["SOULSEEK_PASSWORD"] = password
 
     server_params = StdioServerParameters(
@@ -30,58 +89,11 @@ async def run_client_test(
     )
 
     print(f"🚀 Launching local MCP server from: {workspace_root}")
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(read, write) as session:
-            print("⏳ Initializing MCP session...")
-            await session.initialize()
-            print("✅ MCP Session Initialized!")
-
-            # 1. List tools
-            tools_response = await session.list_tools()
-            tool_names = [t.name for t in tools_response.tools]
-            print(f"\n📦 Registered Tools ({len(tool_names)}):")
-            for name in tool_names:
-                print(f"   • {name}")
-
-            # 2. Check connection status
-            print("\n🔍 Calling 'get_connection_status'...")
-            status_result = await session.call_tool("get_connection_status")
-            if status_result.content:
-                for c in status_result.content:
-                    if hasattr(c, "text"):
-                        print(f"   Status Response: {c.text}")
-
-            # 3. Check downloads status
-            print("\n📥 Calling 'get_downloads_status'...")
-            downloads_result = await session.call_tool("get_downloads_status")
-            has_downloads = False
-            if downloads_result.content:
-                for c in downloads_result.content:
-                    if hasattr(c, "text"):
-                        has_downloads = True
-                        print(f"   Downloads: {c.text}")
-            if not has_downloads:
-                print("   Downloads: [] (No active or queued transfers)")
-
-            # 4. Optional search
-            if search_query:
-                print(f"\n🔎 Searching for '{search_query}'...")
-                search_result = await session.call_tool(
-                    "search_tracks",
-                    {"query": search_query, "timeout_seconds": 8.0, "max_results": 10},
-                )
-                if search_result.content:
-                    for c in search_result.content:
-                        if hasattr(c, "text"):
-                            try:
-                                parsed = json.loads(c.text)
-                                print(f"   Found {len(parsed)} results:")
-                                for i, r in enumerate(parsed[:5], 1):
-                                    print(
-                                        f"     {i}. {r.get('filename')} (User: {r.get('user')}, Bitrate: {r.get('bitrate_kbps')}kbps, Speed: {r.get('upload_speed_bps', 0) // 1024} KB/s)"
-                                    )
-                            except Exception:
-                                print(f"   Search output: {c.text}")
+    async with (
+        stdio_client(server_params) as (read, write),
+        ClientSession(read, write) as session,
+    ):
+        await _exercise_session(session, search_query)
 
 
 def main() -> None:

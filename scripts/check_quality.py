@@ -89,9 +89,7 @@ def _build_fn_metric(
 
 
 def _count_arg_types(tree: ast.AST) -> tuple[int, int]:
-    args = [
-        n for n in ast.walk(tree) if isinstance(n, ast.arg) and n.arg not in ("self", "cls")
-    ]
+    args = [n for n in ast.walk(tree) if isinstance(n, ast.arg) and n.arg not in ("self", "cls")]
     ann = sum(1 for a in args if a.annotation is not None)
     return ann, len(args) - ann
 
@@ -110,9 +108,7 @@ def _analyze_file(
     ]
     annotated, unannotated = _count_arg_types(tree)
 
-    fns = [
-        n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-    ]
+    fns = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     fn_ann = sum(1 for fn in fns if fn.returns is not None)
     annotated += fn_ann
     unannotated += len(fns) - fn_ann
