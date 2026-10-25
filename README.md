@@ -263,13 +263,31 @@ to pin an exact address).
 
 | Tool | Description |
 | --- | --- |
-| `get_connection_status` | Check client connection, username, speed, and download folder |
-| `search_tracks` | Search Soulseek with bitrate, format, and free upload slot filters |
-| `auto_find_and_download` | Heuristic search and automated multi-pass download for a list of tracks |
+| `get_connection_status` | Check client connection, username, speed, download folder, and bridge health diagnostics |
+| `search_tracks` | Search Soulseek with bitrate, format, and free upload slot filters (with early-settle) |
+| `auto_find_and_download` | Heuristic search and automated multi-pass download for a tracklist or setlist |
 | `queue_download` | Enqueue a specific file by username and virtual path |
 | `get_downloads_status` | List all active, queued, finished, and failed transfers |
 | `clear_finished_downloads` | Remove completed transfers from the transfer queue |
-| `set_credentials` | Guidance for managing credentials inside the desktop GUI |
+| `install_bridge_plugin` | Auto-detect OS/WSL and install & enable the Nicotine+ MCP Bridge plugin |
+
+---
+
+## ⚙️ Customizing Search & Tracklist Lexicon (`lexicon.toml`)
+
+Default audio extensions, scoring stop-words, and DJ setlist placeholders (`ID - ID`, `TBA`, `Unknown`, etc.) are defined in [`src/nicotine_mcp/lexicon.toml`](src/nicotine_mcp/lexicon.toml).
+
+You can override any list locally without modifying code by creating `~/.config/nicotine-mcp/lexicon.toml` (or setting `NICOTINE_MCP_LEXICON=/path/to/lexicon.toml`):
+
+```toml
+[search]
+supported_extensions = ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "aiff"]
+stop_words = ["the", "and", "feat", "ft", "mp3", "flac", "original", "mix"]
+
+[tracklist]
+placeholders = ["id", "id - id", "[id]", "???", "unknown", "tba", "n/a", "unreleased"]
+placeholder_tokens = ["id", "unknown", "???", "tba", "unreleased", "wip"]
+```
 
 ---
 
@@ -287,15 +305,17 @@ Results are scored and ranked deterministically:
 
 ## 🧪 Development & Quality Standards
 
+See [`AGENTS.md`](AGENTS.md) and [`CHANGELOG.md`](CHANGELOG.md) for architecture boundaries, strict typing (`ty` with 0 `Any`), CRAP score gates, and the automated release workflow.
+
 ```bash
 git clone https://github.com/ccombe/nicotine-plus-mcp
 cd nicotine-plus-mcp
-python scripts/ci_run.py sync
+uv sync --all-groups
 
-# Run linting, strict types, audits & cross-platform test suite
-python scripts/ci_run.py lint
-python scripts/ci_run.py test
-python scripts/ci_run.py build
+# Run tasks declared in pyproject.toml ([tool.poe.tasks])
+uv run poe lint
+uv run poe test
+uv run poe build
 ```
 
 ---

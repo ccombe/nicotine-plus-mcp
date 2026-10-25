@@ -115,7 +115,7 @@ class _CountingStatusAdapter:
             server_address="server.slsknet.org:2242",
         )
 
-    async def search(self, query: str, filter_opts=None, timeout_seconds: float = 6.0):
+    async def search(self, query: str, timeout_seconds: float = 6.0):
         return list(self.search_results)
 
     async def enqueue_download(self, user: str, virtual_path: str, size_bytes: int = 0):

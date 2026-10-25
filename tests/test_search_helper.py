@@ -192,6 +192,38 @@ def test_score_bitrate_penalty() -> None:
     assert score < score_search_result(perfect, min_bitrate=320)
 
 
+def test_load_lexicon_and_custom_overrides(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from nicotine_mcp.config import BUNDLED_LEXICON_PATH, DEFAULT_LEXICON, load_lexicon
+
+    # 1. Bundled lexicon.toml exists and missing user file falls back to DEFAULT_LEXICON
+    assert BUNDLED_LEXICON_PATH.is_file()
+    missing = tmp_path / "missing.toml"
+    lex = load_lexicon(missing)
+    assert lex == DEFAULT_LEXICON
+    assert "flac" not in lex.lossy_extensions
+    assert "mp3" in lex.lossy_extensions
+
+    # 2. Custom TOML file overrides extensions, stop_words, and placeholders
+    cfg = tmp_path / "custom.toml"
+    cfg.write_text(
+        '[search]\nsupported_extensions = ["mp3", "aiff"]\nstop_words = ["remix"]\n'
+        '[tracklist]\nplaceholders = ["unreleased"]\nplaceholder_tokens = ["wip"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("NICOTINE_MCP_LEXICON", str(cfg))
+    custom = load_lexicon()
+    assert custom.supported_extensions == frozenset({"mp3", "aiff"})
+    assert custom.stop_words == frozenset({"remix"})
+    assert is_placeholder_query("unreleased", lexicon=custom) is True
+    assert is_placeholder_query("WIP - WIP", lexicon=custom) is True
+    assert is_placeholder_query("ID - ID", lexicon=custom) is False
+
+    # 3. Invalid TOML falls back safely to DEFAULT_LEXICON
+    bad_cfg = tmp_path / "bad.toml"
+    bad_cfg.write_text("[[[not valid toml", encoding="utf-8")
+    assert load_lexicon(bad_cfg) == DEFAULT_LEXICON
+
+
 def test_filter_and_rank_advanced_filters(sample_results: list[SearchResultItem]) -> None:
     # Test max_bitrate
     res = filter_and_rank_results(sample_results, SearchFilter(max_bitrate=256))

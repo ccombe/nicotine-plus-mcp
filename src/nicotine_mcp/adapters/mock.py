@@ -7,7 +7,6 @@ import asyncio
 from nicotine_mcp.types import (
     ConnectionStatus,
     DownloadStatusItem,
-    SearchFilter,
     SearchResultItem,
     TransferStatusEnum,
 )
@@ -42,11 +41,10 @@ class MockSoulseekAdapter:
     async def search(
         self,
         query: str,
-        filter_opts: SearchFilter | None = None,
         timeout_seconds: float = 6.0,
     ) -> list[SearchResultItem]:
         await asyncio.sleep(0)
-        del filter_opts, timeout_seconds
+        del timeout_seconds
         if not self.mock_results:
             return []
         q_lower = query.lower()

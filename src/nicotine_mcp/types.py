@@ -3,8 +3,45 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import TypedDict
 
 from pydantic import BaseModel, Field
+
+
+class BridgeDiagnostics(TypedDict):
+    """Diagnostic status report for the Nicotine+ bridge setup."""
+
+    bridge_responding: bool
+    plugin_installed: bool
+    plugin_enabled: bool
+    plugins_dir: str
+    config_path: str
+    status_data: dict[str, object]
+    recommendation: str
+
+
+class QueueDownloadResponse(TypedDict):
+    """Result returned by queue_download tool."""
+
+    success: bool
+    transfer_id: str
+    message: str
+
+
+class ClearDownloadsResponse(TypedDict):
+    """Result returned by clear_finished_downloads tool."""
+
+    success: bool
+    cleared_count: int
+
+
+class InstallPluginResponse(TypedDict, total=False):
+    """Result returned by install_bridge_plugin tool."""
+
+    success: bool
+    installed_path: str
+    next_steps: list[str]
+    error: str
 
 
 class TransferStatusEnum(StrEnum):

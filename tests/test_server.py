@@ -28,10 +28,12 @@ async def test_server_tools_registered() -> None:
         "get_downloads_status",
         "clear_finished_downloads",
         "get_connection_status",
-        "set_credentials",
+        "install_bridge_plugin",
     }
 
-    assert expected_tools.issubset(tool_names), f"Missing tools. Found: {tool_names}"
+    assert expected_tools == tool_names, f"Tool mismatch. Found: {tool_names}"
+    for tool in tools:
+        assert tool.annotations is not None, f"Tool {tool.name} missing MCP ToolAnnotations"
 
 
 @pytest.mark.asyncio
@@ -98,7 +100,6 @@ async def test_queue_download_tool() -> None:
                 "user": "peer1",
                 "virtual_path": "Music/Track.mp3",
                 "size_bytes": 10000000,
-                "bitrate": 320,
             },
         )
         assert isinstance(result, CallToolResult)
@@ -149,18 +150,6 @@ async def test_clear_finished_downloads_tool() -> None:
         data = json.loads(content.text)
         assert data["success"] is True
         assert data["cleared_count"] == 3
-
-
-@pytest.mark.asyncio
-async def test_set_credentials_tool() -> None:
-    result = await server.call_tool("set_credentials", {})
-    assert isinstance(result, CallToolResult)
-    assert not result.is_error
-    content = result.content[0]
-    assert isinstance(content, TextContent)
-    data = json.loads(content.text)
-    assert data["success"] is True
-    assert "Nicotine+ desktop client" in data["message"]
 
 
 @pytest.mark.asyncio
