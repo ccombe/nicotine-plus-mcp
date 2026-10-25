@@ -13,11 +13,13 @@ from nicotine_mcp.adapters import DesktopBridgeAdapter, create_adapter
 from nicotine_mcp.ports import SoulseekClientPort
 from nicotine_mcp.rate_limiter import SearchResultCache, SoulseekRateLimiter
 from nicotine_mcp.search_helper import (
+    filter_and_rank_results,
+    select_best_candidate,
+)
+from nicotine_mcp.tracklist import (
     clean_track_query,
     clean_tracklist,
-    filter_and_rank_results,
     is_placeholder_query,
-    select_best_candidate,
 )
 from nicotine_mcp.types import (
     AutoDownloadSelection,
@@ -31,9 +33,10 @@ __all__ = ["NicotineEngine"]
 
 
 class NicotineEngine:
-    """Core domain orchestrator for search ranking and batch downloads.
+    """Stateless domain orchestrator for search ranking and batch downloads.
 
-    Delegates transport calls to a pluggable SoulseekClientPort adapter.
+    Delegates transport calls to a pluggable SoulseekClientPort adapter while
+    enforcing Soulseek protocol rate limits and optional TTL search caching.
     """
 
     _instance: NicotineEngine | None = None
@@ -82,12 +85,7 @@ class NicotineEngine:
         bridge_url: str | None = None,
         adapter: SoulseekClientPort | None = None,
     ) -> NicotineEngine:
-        """Returns or instantiates a thread-safe singleton NicotineEngine.
-
-        Passing either ``adapter`` or ``bridge_url`` constructs a fresh engine
-        and replaces the singleton; calling with no arguments reuses the
-        existing instance.
-        """
+        """Returns or instantiates a thread-safe NicotineEngine."""
         with cls._lock:
             if cls._instance is None or adapter is not None or bridge_url is not None:
                 cls._instance = cls(bridge_url=bridge_url, adapter=adapter)
@@ -95,7 +93,7 @@ class NicotineEngine:
 
     @classmethod
     def reset_instance(cls) -> None:
-        """Resets the singleton instance (useful for unit testing)."""
+        """Resets the shared instance (useful for unit testing)."""
         with cls._lock:
             cls._instance = None
 
@@ -123,7 +121,6 @@ class NicotineEngine:
             await self._rate_limiter.acquire()
             raw_items = await self._adapter.search(
                 query=query,
-                filter_opts=filter_opts,
                 timeout_seconds=timeout_seconds,
             )
             if use_cache:
@@ -138,12 +135,7 @@ class NicotineEngine:
         return ranked[:max_results]
 
     async def _resolve_exclude_user(self) -> str | None:
-        """Returns the local client's username so its own shares are excluded from results.
-
-        Memoized after the first successful fetch — a username essentially never
-        changes mid-session, so repeated searches pay no extra status round-trip.
-        Failed fetches are not memoized (they retry next search, returning None).
-        """
+        """Returns the local client's username so its own shares are excluded from results."""
         if self._exclude_user_resolved:
             return self._exclude_user
         try:
@@ -204,7 +196,7 @@ class NicotineEngine:
     ) -> AutoDownloadSelection:
         cleaned_query = (query or "").strip()
         skip_reason = self._check_skip_query(query, cleaned_query)
-        if skip_reason:
+        if skip_reason is not None:
             return AutoDownloadSelection(
                 query=query,
                 matched=False,

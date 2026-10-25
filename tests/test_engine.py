@@ -131,8 +131,8 @@ def test_engine_enqueue_download_raises_on_failure(fast_rate_limiter) -> None:
             )
 
 
-def test_search_and_rank_forwards_filter_params(fast_rate_limiter) -> None:
-    """search_and_rank must include file_type, min_bitrate, free_slot_only in the POST body."""
+def test_search_and_rank_sends_query_and_timeout(fast_rate_limiter) -> None:
+    """search_and_rank sends only query and timeout to the dumb-transport bridge."""
     import asyncio
 
     engine = NicotineEngine(rate_limiter=fast_rate_limiter)
@@ -162,10 +162,7 @@ def test_search_and_rank_forwards_filter_params(fast_rate_limiter) -> None:
         )
 
     assert len(captured) == 1
-    payload = captured[0]
-    assert payload.get("file_type") == "mp3"
-    assert payload.get("min_bitrate") == 320
-    assert payload.get("free_slot_only") is True
+    assert captured[0] == {"query": "test", "timeout": 0.1}
 
 
 def test_enable_plugin_in_config_flow(tmp_path: Path) -> None:

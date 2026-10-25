@@ -1,0 +1,28 @@
+# Default search & tracklist lexicon for nicotine-plus-mcp.
+# Override any of these lists locally via ~/.config/nicotine-mcp/lexicon.toml
+# or by pointing the NICOTINE_MCP_LEXICON / NICOTINE_MCP_CONFIG env var at a TOML file.
+
+[search]
+supported_extensions = ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"]
+stop_words = ["the", "and", "feat", "ft", "mp3", "flac"]
+
+[tracklist]
+placeholders = [
+    "id",
+    "id - id",
+    "id-id",
+    "[id]",
+    "[id] - [id]",
+    "id - [id]",
+    "[id] - id",
+    "???",
+    "??? - ???",
+    "unknown",
+    "unknown - unknown",
+    "unknown - id",
+    "id - unknown",
+    "tba",
+    "tba - tba",
+    "n/a",
+]
+placeholder_tokens = ["id", "unknown", "???", "tba"]

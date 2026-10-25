@@ -3,24 +3,44 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
 
 from mcp.server import MCPServer
+from mcp.types import ToolAnnotations
 
+from nicotine_mcp import __version__
 from nicotine_mcp.engine import NicotineEngine
 from nicotine_mcp.exceptions import NicotineMCPError
 from nicotine_mcp.install_plugin import diagnose_bridge
 from nicotine_mcp.install_plugin import install_plugin as _install_plugin
-from nicotine_mcp.types import SearchFilter
+from nicotine_mcp.types import (
+    ClearDownloadsResponse,
+    InstallPluginResponse,
+    QueueDownloadResponse,
+    SearchFilter,
+)
 
-server = MCPServer("nicotine-plus-mcp")
+server = MCPServer(
+    name="nicotine-plus-mcp",
+    version=__version__,
+    instructions=(
+        "Soulseek P2P music search and download server powered by Nicotine+. "
+        "Credentials and shares are managed inside the desktop Nicotine+ application."
+    ),
+)
 
 
 @server.tool(
     description=(
         "Search the Soulseek P2P network via Nicotine+ for tracks or albums. "
         "Results are automatically scored and ranked by audio quality/bitrate, lowest queue, and peer upload speed."
-    )
+    ),
+    annotations=ToolAnnotations(
+        title="Search Soulseek Tracks",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
 )
 async def search_tracks(
     query: str,
@@ -30,7 +50,7 @@ async def search_tracks(
     require_free_slot: bool = False,
     timeout_seconds: float = 6.0,
     max_results: int = 25,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, object]]:
     """Searches for music files matching a query with optional quality and queue filters."""
     engine = NicotineEngine.get_instance()
     filter_opts = SearchFilter(
@@ -53,7 +73,14 @@ async def search_tracks(
         "Automatically find and download a bulk list of songs or albums. "
         "For each query in the list, performs a search, ranks results by bitrate quality, lowest queue (preferring free slots), "
         "and highest speed, selects the best match, and enqueues it for download."
-    )
+    ),
+    annotations=ToolAnnotations(
+        title="Auto Find and Download Tracks",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=True,
+    ),
 )
 async def auto_find_and_download(
     queries: list[str],
@@ -61,7 +88,7 @@ async def auto_find_and_download(
     preferred_format: str = "mp3",
     auto_queue: bool = True,
     timeout_per_search: float = 6.0,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, object]]:
     """Processes a bulk list of track queries, selecting and downloading the best candidates."""
     engine = NicotineEngine.get_instance()
     selections = await engine.auto_find_and_download(
@@ -75,20 +102,21 @@ async def auto_find_and_download(
 
 
 @server.tool(
-    description="Enqueue a specific file for download using its username and virtual path from search results."
+    description="Enqueue a specific file for download using its username and virtual path from search results.",
+    annotations=ToolAnnotations(
+        title="Queue File Download",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
 )
 async def queue_download(
     user: str,
     virtual_path: str,
     size_bytes: int = 0,
-    bitrate: int | None = None,
-) -> dict[str, Any]:
-    """Triggers download of a selected file.
-
-    ``bitrate`` is accepted for client compatibility but ignored: the backend
-    derives quality from the file itself.
-    """
-    del bitrate
+) -> QueueDownloadResponse:
+    """Triggers download of a selected file."""
     engine = NicotineEngine.get_instance()
     transfer_id = await engine.enqueue_download(
         user=user,
@@ -103,17 +131,33 @@ async def queue_download(
 
 
 @server.tool(
-    description="Get the status of all active, queued, downloading, and finished transfers."
+    description="Get the status of all active, queued, downloading, and finished transfers.",
+    annotations=ToolAnnotations(
+        title="Get Downloads Status",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
 )
-async def get_downloads_status() -> list[dict[str, Any]]:
+async def get_downloads_status() -> list[dict[str, object]]:
     """Returns the real-time status of all downloads."""
     engine = NicotineEngine.get_instance()
     items = await engine.get_downloads_status()
     return [item.model_dump() for item in items]
 
 
-@server.tool(description="Clear finished/completed downloads from the transfer queue.")
-async def clear_finished_downloads() -> dict[str, Any]:
+@server.tool(
+    description="Clear finished/completed downloads from the transfer queue.",
+    annotations=ToolAnnotations(
+        title="Clear Finished Downloads",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def clear_finished_downloads() -> ClearDownloadsResponse:
     """Cleans up completed transfers."""
     engine = NicotineEngine.get_instance()
     cleared_count = await engine.clear_downloads()
@@ -121,13 +165,20 @@ async def clear_finished_downloads() -> dict[str, Any]:
 
 
 @server.tool(
-    description="Get the Soulseek connection status, logged-in username, server address, download directory, and bridge plugin health diagnostics."
+    description="Get the Soulseek connection status, logged-in username, server address, download directory, and bridge plugin health diagnostics.",
+    annotations=ToolAnnotations(
+        title="Get Connection Status",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
 )
-async def get_connection_status() -> dict[str, Any]:
+async def get_connection_status() -> dict[str, object]:
     """Returns connection, client state, and bridge diagnostics."""
     engine = NicotineEngine.get_instance()
     status = await engine.get_connection_status()
-    dump = status.model_dump()
+    dump: dict[str, object] = dict(status.model_dump())
     if not status.connected:
         # diagnose_bridge does blocking filesystem + HTTP work — keep it off the event loop.
         diag = await asyncio.to_thread(diagnose_bridge)
@@ -137,29 +188,21 @@ async def get_connection_status() -> dict[str, Any]:
 
 
 @server.tool(
-    description="Guidance on Soulseek credentials (managed directly in your running Nicotine+ desktop app)."
-)
-def set_credentials() -> dict[str, Any]:
-    """Credentials are configured directly in the Nicotine+ desktop application."""
-    return {
-        "success": True,
-        "message": (
-            "Credentials are managed directly inside the Nicotine+ desktop client "
-            "(Preferences -> Server -> Login / Password). This tool accepts no arguments; "
-            "never share your Soulseek password with an AI agent."
-        ),
-    }
-
-
-@server.tool(
     description=(
         "Install the Nicotine+ MCP Bridge plugin into your desktop Nicotine+ application. "
         "Automatically detects your OS (Windows, WSL, macOS, Linux) and copies the plugin "
         "to the correct plugins directory. After running this tool, enable the plugin inside "
         "Nicotine+ via Settings → Plugins → 'Nicotine+ MCP Bridge' → tick the checkbox → Apply."
-    )
+    ),
+    annotations=ToolAnnotations(
+        title="Install Bridge Plugin",
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
 )
-def install_bridge_plugin() -> dict[str, Any]:
+def install_bridge_plugin() -> InstallPluginResponse:
     """Installs the bridge plugin and returns the install path and enable instructions."""
     try:
         installed_path = _install_plugin()

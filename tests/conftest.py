@@ -14,7 +14,7 @@ from nicotine_mcp.rate_limiter import SoulseekRateLimiter
 # (tests/_stubs) — just enough to import the plugin and unit-test its pure
 # helper logic.
 try:
-    import pynicotine.events  # ty: ignore[unresolved-import]  # noqa: F401
+    import pynicotine.events  # noqa: F401
 except ImportError:
     sys.path.insert(0, str(Path(__file__).parent / "_stubs"))
 

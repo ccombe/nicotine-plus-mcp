@@ -12,7 +12,6 @@ from typing import Protocol, runtime_checkable
 from nicotine_mcp.types import (
     ConnectionStatus,
     DownloadStatusItem,
-    SearchFilter,
     SearchResultItem,
 )
 
@@ -28,10 +27,9 @@ class SoulseekClientPort(Protocol):
     async def search(
         self,
         query: str,
-        filter_opts: SearchFilter | None = None,
         timeout_seconds: float = 6.0,
     ) -> list[SearchResultItem]:
-        """Executes a search query and returns raw or filtered search results from peers."""
+        """Executes a search query and returns raw search results from peers."""
         ...
 
     async def enqueue_download(self, user: str, virtual_path: str, size_bytes: int = 0) -> str:

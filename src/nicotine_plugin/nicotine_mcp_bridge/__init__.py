@@ -10,8 +10,9 @@ import json
 import os
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import Any
+from collections.abc import Callable, Sequence
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import TypedDict
 
 from pynicotine.events import events
 from pynicotine.pluginsystem import BasePlugin
@@ -19,27 +20,91 @@ from pynicotine.slskmessages import UserStatus
 from pynicotine.transfers import TransferStatus
 
 BRIDGE_PORT = 8088
+EARLY_SETTLE_FREE_SLOTS = 5
+EARLY_SETTLE_WINDOW_SECONDS = 0.6
+
+HTTPServer = ThreadingHTTPServer
+
+
+class WireSearchResultItem(TypedDict, total=False):
+    user: str
+    virtual_path: str
+    filename: str
+    folder: str
+    size_bytes: int
+    extension: str
+    bitrate_kbps: int | None
+    is_vbr: bool | None
+    duration_seconds: int | None
+    sample_rate_hz: int | None
+    bit_depth: int | None
+    has_free_slot: bool
+    queue_position: int
+    upload_speed_bps: int
+    is_online: bool
+
+
+class WireTransferItem(TypedDict):
+    id: str
+    user: str
+    filename: str
+    virtual_path: str
+    destination_path: str
+    size_bytes: int
+    current_bytes: int
+    progress_percent: float
+    speed_bps: int
+    queue_position: int
+    status: str
+    error_message: str | None
+
+
+class WireStatusPayload(TypedDict):
+    connected: bool
+    username: str
+    server_address: str
+    download_folder: str
+    active_downloads_count: int
+    queued_downloads_count: int
+
+
+FileAttributesTuple = tuple[str, int, int | None, bool | None, int | None, int | None, int | None]
+
+
+def _to_int(val: object, default: int = 0) -> int:
+    if isinstance(val, bool):
+        return int(val)
+    if isinstance(val, (int, float, str)):
+        return int(val)
+    return default
+
+
+def _opt_int(val: object) -> int | None:
+    if val is None:
+        return None
+    return _to_int(val)
+
+
+def _opt_bool(val: object) -> bool | None:
+    return bool(val) if val is not None else None
 
 
 def _handle_bridge_post(
-    plugin_instance: Plugin, path: str, payload: dict[str, Any]
-) -> tuple[int, Any]:
+    plugin_instance: Plugin, path: str, payload: dict[str, object]
+) -> tuple[int, object]:
     if path == "/search":
-        min_br = payload.get("min_bitrate")
-        ftype = payload.get("file_type")
+        timeout_val = payload.get("timeout", 6.0)
+        timeout = float(timeout_val) if isinstance(timeout_val, (int, float, str)) else 6.0
         results = plugin_instance.perform_search(
-            query=payload.get("query", ""),
-            timeout=float(payload.get("timeout", 6.0)),
-            min_bitrate=int(min_br) if min_br is not None else None,
-            file_type=str(ftype).lower().lstrip(".") if ftype else None,
-            free_slot_only=bool(payload.get("free_slot_only", False)),
+            query=str(payload.get("query", "")),
+            timeout=timeout,
         )
         return 200, results
     if path == "/download":
         res = plugin_instance.enqueue_download(
-            payload.get("user", ""),
-            payload.get("virtual_path", ""),
-            int(payload.get("size", 0)),
+            str(payload.get("user", "")),
+            str(payload.get("virtual_path", "")),
+            _to_int(payload.get("size", 0)),
         )
         return 200, res
     if path == "/clear_finished":
@@ -50,11 +115,10 @@ def _handle_bridge_post(
 
 def _create_bridge_request_handler(plugin_instance: Plugin) -> type[BaseHTTPRequestHandler]:
     class BridgeHTTPRequestHandler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: Any) -> None:
-            # Suppress default BaseHTTPRequestHandler access logging to stdout
-            pass
+        def log_message(self, format: str, *args: object) -> None:  # ty: ignore[missing-override-decorator]
+            """Suppress default BaseHTTPRequestHandler stderr logging on local IPC requests."""
 
-        def _send_json(self, status_code: int, data: Any) -> None:
+        def _send_json(self, status_code: int, data: object) -> None:
             body = json.dumps(data).encode("utf-8")
             self.send_response(status_code)
             self.send_header("Content-Type", "application/json")
@@ -62,27 +126,27 @@ def _create_bridge_request_handler(plugin_instance: Plugin) -> type[BaseHTTPRequ
             self.end_headers()
             self.wfile.write(body)
 
-        def _read_json(self) -> dict[str, Any]:
+        def _read_json(self) -> dict[str, object]:
             try:
                 length = int(self.headers.get("Content-Length", 0))
-                if length > 0:
-                    return json.loads(self.rfile.read(length).decode("utf-8"))
+                if length <= 0:
+                    return {}
+                parsed = json.loads(self.rfile.read(length).decode("utf-8"))
+                return {str(k): v for k, v in parsed.items()} if isinstance(parsed, dict) else {}
             except Exception:
-                pass
-            return {}
+                return {}
 
         def do_GET(self) -> None:
-            routes = {
+            routes: dict[str, Callable[[], object]] = {
                 "/status": plugin_instance.get_status,
                 "/downloads": plugin_instance.get_downloads,
                 "/gui_searches": plugin_instance.get_gui_search_results,
-                "/debug": plugin_instance.get_debug_info,
             }
             handler = routes.get(self.path)
-            if handler:
-                self._send_json(200, handler())
-            else:
+            if handler is None:
                 self._send_json(404, {"error": "Not found"})
+                return
+            self._send_json(200, handler())
 
         def do_POST(self) -> None:
             code, data = _handle_bridge_post(plugin_instance, self.path, self._read_json())
@@ -92,45 +156,37 @@ def _create_bridge_request_handler(plugin_instance: Plugin) -> type[BaseHTTPRequ
 
 
 def _parse_4tuple_attributes(
-    vpath: Any, size: Any, quality: Any, duration: Any
-) -> tuple[str, int, int | None, bool | None, int | None, int | None, int | None]:
-    bitrate = is_vbr = sample_rate = bit_depth = None
-    if quality is not None and isinstance(quality, (list, tuple)):
-        bitrate = quality[0] if len(quality) > 0 else None
-        is_vbr = quality[1] if len(quality) > 1 else None
-        sample_rate = quality[2] if len(quality) > 2 else None
-        bit_depth = quality[3] if len(quality) > 3 else None
+    vpath: object, size: object, quality: object, duration: object
+) -> FileAttributesTuple:
+    if not isinstance(quality, (list, tuple)):
+        return str(vpath), _to_int(size), None, None, _opt_int(duration), None, None
     return (
         str(vpath),
-        int(size),
-        bitrate,
-        is_vbr,
-        duration,
-        sample_rate,
-        bit_depth,
+        _to_int(size),
+        _opt_int(quality[0]) if len(quality) > 0 else None,
+        _opt_bool(quality[1]) if len(quality) > 1 else None,
+        _opt_int(duration),
+        _opt_int(quality[2]) if len(quality) > 2 else None,
+        _opt_int(quality[3]) if len(quality) > 3 else None,
     )
 
 
-def _parse_5tuple_attributes(
-    fileinfo: list[Any] | tuple[Any, ...],
-) -> tuple[str, int, int | None, bool | None, int | None, int | None, int | None]:
+def _parse_5tuple_attributes(fileinfo: Sequence[object]) -> FileAttributesTuple:
     _code, vpath, size, _ext, attrs = fileinfo[:5]
-    if attrs is not None:
-        return (
-            str(vpath),
-            int(size),
-            getattr(attrs, "bitrate", None),
-            getattr(attrs, "vbr", None),
-            getattr(attrs, "length", None),
-            getattr(attrs, "sample_rate", None),
-            getattr(attrs, "bit_depth", None),
-        )
-    return str(vpath), int(size), None, None, None, None, None
+    if attrs is None:
+        return str(vpath), _to_int(size), None, None, None, None, None
+    return (
+        str(vpath),
+        _to_int(size),
+        _opt_int(getattr(attrs, "bitrate", None)),
+        _opt_bool(getattr(attrs, "vbr", None)),
+        _opt_int(getattr(attrs, "length", None)),
+        _opt_int(getattr(attrs, "sample_rate", None)),
+        _opt_int(getattr(attrs, "bit_depth", None)),
+    )
 
 
-def _parse_file_attributes(
-    fileinfo: Any,
-) -> tuple[str, int, int | None, bool | None, int | None, int | None, int | None] | None:
+def _parse_file_attributes(fileinfo: object) -> FileAttributesTuple | None:
     if isinstance(fileinfo, (list, tuple)):
         if len(fileinfo) >= 5:
             return _parse_5tuple_attributes(fileinfo)
@@ -140,38 +196,39 @@ def _parse_file_attributes(
 
     vpath = getattr(fileinfo, "path", getattr(fileinfo, "virtual_path", ""))
     size = getattr(fileinfo, "size", 0)
-    return str(vpath), int(size), None, None, None, None, None
+    return str(vpath), _to_int(size), None, None, None, None, None
 
 
 def _parse_single_file_response(
-    fileinfo: Any,
+    fileinfo: object,
     user: str,
     free_slots: bool,
     upload_speed: int,
     queue_pos: int,
-) -> dict[str, Any] | None:
+) -> WireSearchResultItem | None:
     try:
         attrs = _parse_file_attributes(fileinfo)
-        if not attrs:
+        if attrs is None:
             return None
         vpath, size, bitrate, is_vbr, duration, sample_rate, bit_depth = attrs
-        norm_vpath = str(vpath).replace("/", "\\")
-        filename = norm_vpath.rpartition("\\")[2] or norm_vpath
-        folder = norm_vpath.rpartition("\\")[0]
+        norm_vpath = vpath.replace("/", "\\")
+        folder, _, filename = norm_vpath.rpartition("\\")
+        if not filename:
+            filename = norm_vpath
         ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
 
         return {
             "user": user,
-            "virtual_path": str(vpath),
+            "virtual_path": vpath,
             "filename": filename,
             "folder": folder,
-            "size_bytes": int(size),
+            "size_bytes": size,
             "extension": ext,
-            "bitrate_kbps": int(bitrate) if bitrate is not None else None,
-            "is_vbr": bool(is_vbr) if is_vbr is not None else None,
-            "duration_seconds": int(duration) if duration is not None else None,
-            "sample_rate_hz": int(sample_rate) if sample_rate is not None else None,
-            "bit_depth": int(bit_depth) if bit_depth is not None else None,
+            "bitrate_kbps": bitrate,
+            "is_vbr": is_vbr,
+            "duration_seconds": duration,
+            "sample_rate_hz": sample_rate,
+            "bit_depth": bit_depth,
             "has_free_slot": free_slots,
             "queue_position": queue_pos,
             "upload_speed_bps": upload_speed,
@@ -181,86 +238,83 @@ def _parse_single_file_response(
         return None
 
 
-def _extract_search_user(msg: Any) -> str:
-    user = getattr(msg, "username", None)
-    if not user:
-        user = getattr(msg, "search_username", "")
+def _extract_search_user(msg: object) -> str:
+    user = getattr(msg, "username", None) or getattr(msg, "search_username", "")
     return str(user or "")
 
 
-def _parse_search_response_items(msg: Any, user: str) -> list[dict[str, Any]]:
+def _parse_search_response_items(msg: object, user: str) -> list[WireSearchResultItem]:
     file_list = getattr(msg, "list", None)
-    if not file_list:
+    if not isinstance(file_list, (list, tuple)) or not file_list:
         return []
     free_slots = bool(getattr(msg, "freeulslots", False))
-    upload_speed = int(getattr(msg, "ulspeed", 0) or 0)
-    in_queue = int(getattr(msg, "inqueue", 0) or 0)
-    if free_slots:
-        queue_pos = 0
-    elif in_queue > 0:
-        queue_pos = in_queue
-    else:
-        queue_pos = 1
+    upload_speed = _to_int(getattr(msg, "ulspeed", 0))
+    in_queue = _to_int(getattr(msg, "inqueue", 0))
+    queue_pos = 0 if free_slots else max(1, in_queue)
 
-    items: list[dict[str, Any]] = []
+    items: list[WireSearchResultItem] = []
     for fileinfo in file_list:
         item = _parse_single_file_response(fileinfo, user, free_slots, upload_speed, queue_pos)
-        if item:
+        if item is not None:
             items.append(item)
     return items
 
 
-def _determine_transfer_status(status_raw: Any, reason_str: str) -> str:
-    status_mapping = {
-        TransferStatus.DOWNLOADING: "DOWNLOADING",
-        TransferStatus.QUEUED: "QUEUED",
-        TransferStatus.FINISHED: "FINISHED",
-        TransferStatus.PAUSED: "PAUSED",
-        TransferStatus.GETTING_STATUS: "GETTING_STATUS",
-        TransferStatus.INITIALIZING: "INITIALIZING",
-        TransferStatus.WAITING: "WAITING",
-        TransferStatus.ESTABLISHING: "ESTABLISHING",
-        TransferStatus.CANCELLED: "CANCELLED",
-        TransferStatus.FAILED: "FAILED",
-        TransferStatus.ABORTED: "ABORTED",
-        TransferStatus.DISCONNECTED: "DISCONNECTED",
-        TransferStatus.REJECTED: "REJECTED",
-    }
-    status_str = status_mapping.get(status_raw, "UNKNOWN")
+_STATUS_MAPPING: dict[object, str] = {
+    TransferStatus.DOWNLOADING: "DOWNLOADING",
+    TransferStatus.QUEUED: "QUEUED",
+    TransferStatus.FINISHED: "FINISHED",
+    TransferStatus.PAUSED: "PAUSED",
+    TransferStatus.GETTING_STATUS: "GETTING_STATUS",
+    TransferStatus.INITIALIZING: "INITIALIZING",
+    TransferStatus.WAITING: "WAITING",
+    TransferStatus.ESTABLISHING: "ESTABLISHING",
+    TransferStatus.CANCELLED: "CANCELLED",
+    TransferStatus.FAILED: "FAILED",
+    TransferStatus.ABORTED: "ABORTED",
+    TransferStatus.DISCONNECTED: "DISCONNECTED",
+    TransferStatus.REJECTED: "REJECTED",
+}
+
+_FAILED_INDICATORS = (
+    "not shared",
+    "denied",
+    "closed",
+    "timeout",
+    "cancel",
+    "error",
+    "fail",
+)
+
+
+def _determine_transfer_status(status_raw: object, reason_str: str) -> str:
+    status_str = _STATUS_MAPPING.get(status_raw, "UNKNOWN")
     status_raw_str = str(status_raw).lower() if status_raw else ""
-    failed_indicators = (
-        "not shared",
-        "denied",
-        "closed",
-        "timeout",
-        "cancel",
-        "error",
-        "fail",
-    )
-    if any(ind in reason_str or ind in status_raw_str for ind in failed_indicators):
+    if any(ind in reason_str or ind in status_raw_str for ind in _FAILED_INDICATORS):
         return "FAILED"
     return status_str
 
 
-def _parse_transfer_item(transfer: Any) -> dict[str, Any]:
+def _first_non_empty_attr(obj: object, names: tuple[str, ...]) -> str:
+    for name in names:
+        val = getattr(obj, name, None)
+        if val:
+            return str(val)
+    return ""
+
+
+def _parse_transfer_item(transfer: object) -> WireTransferItem:
     status_raw = getattr(transfer, "status", None)
     reason_str = str(getattr(transfer, "reason", "") or "").lower()
     status_str = _determine_transfer_status(status_raw, reason_str)
 
-    progress = getattr(transfer, "percent", 0.0)
-    bytes_transferred = getattr(transfer, "current_byte_offset", 0)
-    speed = getattr(transfer, "speed", 0)
-    queue_pos = getattr(transfer, "queue_position", 0)
-    fn = getattr(transfer, "filename", "") or ""
-    vpath = getattr(transfer, "virtual_path", "") or fn
-    user = getattr(transfer, "username", getattr(transfer, "user", "")) or ""
-    destination = (
-        getattr(transfer, "real_path", "")
-        or getattr(transfer, "path", "")
-        or getattr(transfer, "destination_path", "")
-        or ""
-    )
-    error_msg = getattr(transfer, "error", None) or getattr(transfer, "reason", None) or ""
+    progress_raw = getattr(transfer, "percent", 0.0)
+    progress = float(progress_raw) if isinstance(progress_raw, (int, float)) else 0.0
+    fn = _first_non_empty_attr(transfer, ("filename",))
+    vpath = _first_non_empty_attr(transfer, ("virtual_path",)) or fn
+    user = _first_non_empty_attr(transfer, ("username", "user"))
+    destination = _first_non_empty_attr(transfer, ("real_path", "path", "destination_path"))
+    error_msg = _first_non_empty_attr(transfer, ("error", "reason"))
 
     return {
         "id": f"{user}:{vpath}",
@@ -268,83 +322,66 @@ def _parse_transfer_item(transfer: Any) -> dict[str, Any]:
         "filename": fn,
         "virtual_path": vpath,
         "destination_path": destination,
-        "size_bytes": getattr(transfer, "size", 0),
-        "current_bytes": bytes_transferred,
-        "progress_percent": round(progress, 2) if progress else 0.0,
-        "speed_bps": speed,
-        "queue_position": queue_pos if queue_pos else 0,
+        "size_bytes": _to_int(getattr(transfer, "size", 0)),
+        "current_bytes": _to_int(getattr(transfer, "current_byte_offset", 0)),
+        "progress_percent": round(progress, 2),
+        "speed_bps": _to_int(getattr(transfer, "speed", 0)),
+        "queue_position": _to_int(getattr(transfer, "queue_position", 0)),
         "status": status_str,
-        "error_message": str(error_msg) if error_msg else None,
+        "error_message": error_msg if error_msg else None,
     }
 
 
-def _parse_gui_search_row(row: Any) -> dict[str, Any] | None:
+def _parse_gui_search_row(row: Sequence[object]) -> WireSearchResultItem | None:
     try:
         vpath = str(row[1])
+        norm = vpath.replace("/", "\\")
+        folder, _, filename = norm.rpartition("\\")
+        free_slot = bool(row[5])
         return {
             "user": str(row[0]),
             "virtual_path": vpath,
-            # SearchResultItem requires `folder`; derive it the same way
-            # _parse_single_file_response does, or every row fails validation
-            # and the whole GUI fallback tier returns nothing.
-            "folder": vpath.replace("/", "\\").rpartition("\\")[0],
-            "filename": vpath.replace("/", "\\").rpartition("\\")[2],
-            "size_bytes": int(row[2]),
+            "folder": folder,
+            "filename": filename,
+            "size_bytes": _to_int(row[2]),
             "extension": str(row[3]).lower(),
-            "bitrate_kbps": int(row[4]) if row[4] else None,
-            "has_free_slot": bool(row[5]),
-            "queue_position": 0 if bool(row[5]) else int(row[6] or 1),
-            "upload_speed_bps": int(row[7] or 0),
+            "bitrate_kbps": _opt_int(row[4]) if row[4] else None,
+            "has_free_slot": free_slot,
+            "queue_position": 0 if free_slot else (_to_int(row[6]) or 1),
+            "upload_speed_bps": _to_int(row[7]),
         }
     except Exception:
         return None
 
 
-def _extract_transfers_list(core: Any) -> list[Any]:
-    if not core:
+def _flatten_transfers(value: object) -> list[object]:
+    if isinstance(value, dict):
+        return [leaf for val in value.values() for leaf in _flatten_transfers(val)]
+    if isinstance(value, (list, tuple, set)):
+        return [leaf for val in value for leaf in _flatten_transfers(val)]
+    return [value]
+
+
+def _extract_transfers_list(core: object) -> list[object]:
+    if core is None:
         return []
     dl_obj = getattr(getattr(core, "transfers", None), "downloads", None) or getattr(
         getattr(core, "downloads", None), "transfers", None
     )
     if dl_obj is None:
         return []
-
-    def _flatten(value: Any) -> list[Any]:
-        """Flatten nested containers into leaf Transfer objects.
-
-        PyNicotine stores transfers as ``{username: {virtual_path: Transfer}}``
-        in some versions and as flat lists/dicts in others, so recurse through
-        dicts/lists until only transfer-like leaves remain.
-        """
-        if isinstance(value, dict):
-            items: list[Any] = []
-            for val in value.values():
-                items.extend(_flatten(val))
-            return items
-        if isinstance(value, (list, tuple, set)):
-            items = []
-            for val in value:
-                items.extend(_flatten(val))
-            return items
-        if hasattr(value, "status") or hasattr(value, "virtual_path"):
-            return [value]
-        # Plain scalar keyed directly in the container: treat as a leaf so we
-        # never silently drop entries.
-        return [value]
-
-    return _flatten(dl_obj)
+    return _flatten_transfers(dl_obj)
 
 
 class Plugin(BasePlugin):
     """Nicotine+ Desktop Plugin exposing a local REST API on 127.0.0.1:8088."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)
-        self._server: HTTPServer | None = None
+        self._server: ThreadingHTTPServer | None = None
         self._server_thread: threading.Thread | None = None
-        self._search_listeners: list[Any] = []
+        self._search_listeners: list[Callable[[list[WireSearchResultItem]], None]] = []
         self._search_lock = threading.Lock()
-        self._recent_results: list[dict[str, Any]] = []
 
     def init(self) -> None:
         events.connect("file-search-response", self._on_file_search_response)
@@ -356,10 +393,6 @@ class Plugin(BasePlugin):
 
     def _start_server(self) -> None:
         handler_class = _create_bridge_request_handler(self)
-        # Bind loopback by default: the REST API is unauthenticated, so a
-        # wide bind would let anyone on the LAN search shares and enqueue
-        # downloads. Set NICOTINE_BRIDGE_HOST explicitly (e.g. the WSL
-        # gateway IP) only when a remote bind is genuinely required.
         host = os.environ.get("NICOTINE_BRIDGE_HOST", "127.0.0.1")
         try:
             self._server = HTTPServer((host, BRIDGE_PORT), handler_class)
@@ -371,15 +404,20 @@ class Plugin(BasePlugin):
             self.log(f"Failed to start MCP Bridge HTTP server on {host}:{BRIDGE_PORT}: {err}")
 
     def _stop_server(self) -> None:
-        if self._server:
-            try:
-                self._server.shutdown()
-                self._server.server_close()
-            except Exception:
-                pass
-            self._server = None
+        if self._server is None:
+            return
+        try:
+            self._server.shutdown()
+            self._server.server_close()
+        except Exception:
+            pass
+        self._server = None
 
-    def _on_file_search_response(self, msg: Any) -> None:
+    def _on_file_search_response(self, msg: object) -> None:
+        # Fast path: zero CPU when no MCP search is actively listening
+        if not self._search_listeners:
+            return
+
         user = _extract_search_user(msg)
         if not user or self.core.users.statuses.get(user) == UserStatus.OFFLINE:
             return
@@ -389,9 +427,6 @@ class Plugin(BasePlugin):
             return
 
         with self._search_lock:
-            self._recent_results.extend(items)
-            if len(self._recent_results) > 2000:
-                self._recent_results = self._recent_results[-2000:]
             listeners = list(self._search_listeners)
 
         for listener in listeners:
@@ -400,11 +435,11 @@ class Plugin(BasePlugin):
             except Exception:
                 pass
 
-    def get_status(self) -> dict[str, Any]:
+    def get_status(self) -> WireStatusPayload:
         is_online = bool(
             self.core.users and getattr(self.core.users, "login_status", None) == UserStatus.ONLINE
         )
-        username = self.config.sections.get("server", {}).get("login", "")
+        username = str(self.config.sections.get("server", {}).get("login", ""))
         server_info = self.config.sections.get("server", {}).get(
             "server", ("server.slsknet.org", 2242)
         )
@@ -413,7 +448,7 @@ class Plugin(BasePlugin):
             if isinstance(server_info, (list, tuple))
             else str(server_info)
         )
-        download_folder = self.config.sections.get("transfers", {}).get("downloaddir", "")
+        download_folder = str(self.config.sections.get("transfers", {}).get("downloaddir", ""))
 
         downloads = self.get_downloads()
         active = sum(1 for d in downloads if d.get("status") == "DOWNLOADING")
@@ -428,28 +463,8 @@ class Plugin(BasePlugin):
             "queued_downloads_count": queued,
         }
 
-    def get_debug_info(self) -> dict[str, Any]:
-        info: dict[str, Any] = {
-            "core_attrs": [a for a in dir(self.core) if not a.startswith("_")] if self.core else [],
-        }
-        if self.core and hasattr(self.core, "downloads"):
-            info["downloads_attrs"] = [a for a in dir(self.core.downloads) if not a.startswith("_")]
-            dl = self.core.downloads
-            info["downloads_repr"] = repr(dl)
-            for attr in ("transfers", "queue", "downloads", "files", "active", "file_transfers"):
-                if hasattr(dl, attr):
-                    val = getattr(dl, attr)
-                    info[f"downloads_{attr}_type"] = type(val).__name__
-                    try:
-                        info[f"downloads_{attr}_len"] = len(val)
-                    except Exception:
-                        pass
-        if self.core and hasattr(self.core, "transfers"):
-            info["transfers_attrs"] = [a for a in dir(self.core.transfers) if not a.startswith("_")]
-        return info
-
-    def get_downloads(self) -> list[dict[str, Any]]:
-        results: list[dict[str, Any]] = []
+    def get_downloads(self) -> list[WireTransferItem]:
+        results: list[WireTransferItem] = []
         for transfer in _extract_transfers_list(self.core):
             try:
                 results.append(_parse_transfer_item(transfer))
@@ -457,85 +472,78 @@ class Plugin(BasePlugin):
                 pass
         return results
 
-    def get_gui_search_results(self) -> list[dict[str, Any]]:
-        results: list[dict[str, Any]] = []
+    def get_gui_search_results(self) -> list[WireSearchResultItem]:
         try:
             import importlib
 
             gtk_app_mod = importlib.import_module("pynicotine.gtkgui.application")
-            app = getattr(gtk_app_mod, "application", None)
-            if not app or not getattr(app, "window", None):
-                return results
+            window = getattr(getattr(gtk_app_mod, "application", None), "window", None)
+            searches = getattr(getattr(window, "search", None), "searches", None)
+            if not isinstance(searches, dict):
+                return []
 
-            search_frame = getattr(app.window, "search", None)
-            if not search_frame or not hasattr(search_frame, "searches"):
-                return results
-
-            for tab in search_frame.searches.values():
-                model = getattr(tab, "model", None)
-                if not model:
-                    continue
-                for row in model:
-                    item = _parse_gui_search_row(row)
-                    if item:
-                        results.append(item)
+            results: list[WireSearchResultItem] = []
+            for tab in searches.values():
+                for row in getattr(tab, "model", None) or ():
+                    if isinstance(row, Sequence):
+                        item = _parse_gui_search_row(row)
+                        if item is not None:
+                            results.append(item)
+            return results
         except Exception:
-            pass
-        return results
+            return []
+
+    def _dispatch_search(self, query: str) -> None:
+        if hasattr(events, "invoke_main_thread"):
+            events.invoke_main_thread(
+                self.core.search.do_search, query, "global", None, None, False
+            )
+            return
+        self.core.search.do_search(query, mode="global", switch_page=False)
 
     def perform_search(
         self,
         query: str,
         timeout: float = 6.0,
-        min_bitrate: int | None = None,
-        file_type: str | None = None,
-        free_slot_only: bool = False,
-    ) -> list[dict[str, Any]]:
-        """Broadcasts a search and collects raw results until the timeout elapses.
-
-        ``min_bitrate`` / ``file_type`` / ``free_slot_only`` are accepted for
-        wire compatibility with the MCP server's HTTP payload but are NOT
-        applied here — filtering happens once on the MCP server side
-        (nicotine_mcp.search_helper), so this plugin stays a dumb transport.
-        """
-        del min_bitrate, file_type, free_slot_only
-        collected: list[dict[str, Any]] = []
+    ) -> list[WireSearchResultItem]:
+        """Broadcasts a search and collects raw results with early-settle when free slots arrive."""
+        collected: list[WireSearchResultItem] = []
+        free_slot_count = 0
+        settled_event = threading.Event()
+        threshold_reached_at: float | None = None
 
         # ponytail: listeners receive every file-search-response regardless of
         # originating query token, so two overlapping searches can
         # cross-contaminate results; fine for single-user local IPC, match on
         # the search token if concurrent tool calls ever matter.
 
-        def on_results(items: list[dict[str, Any]]) -> None:
+        def on_results(items: list[WireSearchResultItem]) -> None:
+            nonlocal free_slot_count, threshold_reached_at
             collected.extend(items)
+            free_slot_count += sum(1 for i in items if bool(i.get("has_free_slot")))
+            if free_slot_count >= EARLY_SETTLE_FREE_SLOTS and threshold_reached_at is None:
+                threshold_reached_at = time.monotonic()
+                settled_event.set()
 
         with self._search_lock:
             self._search_listeners.append(on_results)
 
         try:
-            if hasattr(events, "invoke_main_thread"):
-                events.invoke_main_thread(
-                    self.core.search.do_search, query, "global", None, None, False
-                )
-            else:
-                self.core.search.do_search(query, mode="global", switch_page=False)
-
-            start = time.time()
-            while time.time() - start < timeout:
-                time.sleep(0.1)
+            self._dispatch_search(query)
+            deadline = time.monotonic() + timeout
+            if settled_event.wait(timeout=max(0.0, timeout)):
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    time.sleep(min(EARLY_SETTLE_WINDOW_SECONDS, remaining))
         finally:
             with self._search_lock:
                 if on_results in self._search_listeners:
                     self._search_listeners.remove(on_results)
 
-        if not collected:
-            collected = self.get_gui_search_results()
+        return collected if collected else self.get_gui_search_results()
 
-        return collected
-
-    def enqueue_download(self, user: str, virtual_path: str, size: int = 0) -> dict[str, Any]:
-        user_status = self.core.users.statuses.get(user)
-        if user_status == UserStatus.OFFLINE:
+    def enqueue_download(self, user: str, virtual_path: str, size: int = 0) -> dict[str, object]:
+        if self.core.users.statuses.get(user) == UserStatus.OFFLINE:
             return {
                 "success": False,
                 "message": f"User '{user}' is offline; skipping download of '{virtual_path}'",
@@ -560,11 +568,9 @@ class Plugin(BasePlugin):
     def clear_finished_downloads(self) -> int:
         if not self.core.downloads or not hasattr(self.core.downloads, "transfers"):
             return 0
-        finished = [
-            t
-            for t in self.core.downloads.transfers.values()
-            if getattr(t, "status", "") == TransferStatus.FINISHED
-        ]
+        transfers = self.core.downloads.transfers
+        values = transfers.values() if isinstance(transfers, dict) else transfers
+        finished = [t for t in values if getattr(t, "status", "") == TransferStatus.FINISHED]
         count = len(finished)
         self.core.downloads.clear_downloads(statuses=[TransferStatus.FINISHED])
         return count

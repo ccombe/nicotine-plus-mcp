@@ -26,7 +26,7 @@ repos:
 
       - id: ty-check
         name: ty check
-        entry: uv run ty check src/nicotine_mcp tests
+        entry: uv run ty check src/nicotine_mcp src/nicotine_plugin tests
         language: system
         pass_filenames: false
-        files: ^(src/nicotine_mcp|tests)/
+        files: ^(src/nicotine_mcp|src/nicotine_plugin|tests)/

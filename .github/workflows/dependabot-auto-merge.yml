@@ -21,21 +21,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           deadline=$(( $(date +%s) + 1800 ))
           while [ "$(date +%s)" -lt "$deadline" ]; do
             sleep 30
-            if ! gh pr checks "$PR_NUMBER" >checks.txt 2>&1; then
-              if grep -qE "\bfail\b" checks.txt; then
-                echo "::error::Checks failed on PR #$PR_NUMBER — not merging."
-                cat checks.txt
-                exit 1
-              fi
-              echo "No checks reported yet, waiting..."
+            gh pr checks "$PR_NUMBER" 2>&1 | grep -v "Dependabot Auto-Merge" > checks.txt || true
+            if [ ! -s checks.txt ]; then
+              echo "No external checks reported yet, waiting..."
               continue
             fi
-            if grep -qE "\bpending\b|\bin_progress\b" checks.txt; then
+            if grep -qE "\bfail\b|^X[[:space:]]" checks.txt; then
+              echo "::error::Checks failed on PR #$PR_NUMBER — not merging."
+              cat checks.txt
+              exit 1
+            fi
+            if grep -qE "\bpending\b|\bin_progress\b|^\*[[:space:]]" checks.txt; then
               echo "Checks still running..."
               continue
             fi

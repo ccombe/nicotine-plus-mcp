@@ -44,6 +44,7 @@ def build_standalone_binary() -> Path:
     add_data_args = [
         f"--add-data={PLUGIN_ZIP}{data_sep}nicotine_plugin",
         f"--add-data={PLUGIN_SRC}{data_sep}nicotine_plugin/nicotine_mcp_bridge",
+        f"--add-data={SRC_DIR / 'nicotine_mcp' / 'lexicon.toml'}{data_sep}nicotine_mcp",
     ]
 
     if shutil.which("uv"):
@@ -64,7 +65,6 @@ def build_standalone_binary() -> Path:
         "--hidden-import=mcp.server.stdio",
         "--hidden-import=mcp.server.sse",
         "--hidden-import=pydantic",
-        "--hidden-import=cryptography",
         str(entrypoint),
     ]
 

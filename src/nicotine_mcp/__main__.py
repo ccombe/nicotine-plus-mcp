@@ -16,25 +16,8 @@ TransportType = Literal["stdio", "sse", "streamable-http"]
 
 def print_snippet(client: str) -> None:
     """Print configuration snippets for various MCP client applications."""
-    c = client.lower()
-    if c in ("cursor", "cursor-ide"):
-        snippet = {
-            "mcpServers": {
-                "nicotine-plus": {
-                    "command": "nicotine-mcp",
-                    "args": ["--transport", "stdio"],
-                }
-            }
-        }
-    else:  # default: claude
-        snippet = {
-            "mcpServers": {
-                "nicotine-plus": {
-                    "command": "nicotine-mcp",
-                    "args": [],
-                }
-            }
-        }
+    args = ["--transport", "stdio"] if client.lower() in ("cursor", "cursor-ide") else []
+    snippet = {"mcpServers": {"nicotine-plus": {"command": "nicotine-mcp", "args": args}}}
     print(json.dumps(snippet, indent=2))
 
 
@@ -60,13 +43,9 @@ def parse_args(args: list[str] | None = None) -> argparse.Namespace:
     )
     subparsers = parser.add_subparsers(dest="command", help="Subcommands")
 
-    # install-plugin subcommand
     subparsers.add_parser("install-plugin", help="Install & auto-enable Nicotine+ bridge plugin")
-
-    # doctor subcommand
     subparsers.add_parser("doctor", help="Check bridge connection and plugin health")
 
-    # snippet subcommand
     snippet_parser = subparsers.add_parser("snippet", help="Print MCP client configuration JSON")
     snippet_parser.add_argument(
         "--client",
@@ -76,7 +55,6 @@ def parse_args(args: list[str] | None = None) -> argparse.Namespace:
         help="Client format (claude, cursor)",
     )
 
-    # Server transport flags (for default run mode)
     parser.add_argument(
         "--transport",
         "-t",
@@ -119,6 +97,14 @@ def main(args: list[str] | None = None) -> None:
     try:
         if transport_choice == "stdio":
             server.run(transport="stdio")
+        elif transport_choice == "streamable-http":
+            server.run(
+                transport="streamable-http",
+                host=opts.host,
+                port=opts.port,
+                stateless_http=True,
+                json_response=True,
+            )
         else:
             server.run(
                 transport=transport_choice,

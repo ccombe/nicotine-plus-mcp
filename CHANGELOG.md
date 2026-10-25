@@ -1,0 +1,67 @@
+# Changelog
+
+All notable changes to `nicotine-plus-mcp` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.8.0] - 2026-10-25
+
+### Added
+
+- **MCP 2.3 (`2026-07-28` Spec) Tool Annotations & Instructions**: Every MCP tool now declares `ToolAnnotations` (`read_only_hint`, `destructive_hint`, `idempotent_hint`, `open_world_hint`, `title`) alongside server-level instructions and version metadata.
+- **Stateless Streamable HTTP Transport**: `nicotine-mcp --transport streamable-http` now runs with `stateless_http=True` and `json_response=True` by default.
+- **Externalized Search & Tracklist Lexicon (`lexicon.toml`)**: Default supported extensions, stop-words, and DJ setlist placeholders now live in a bundled `src/nicotine_mcp/lexicon.toml` loaded via `tomllib`, with optional user overrides in `~/.config/nicotine-mcp/lexicon.toml` (or `NICOTINE_MCP_LEXICON` / `NICOTINE_MCP_CONFIG`).
+- **Dedicated Tracklist Module (`tracklist.py`)**: Separated DJ setlist/timestamp/URL sanitization (`clean_track_query`, `clean_tracklist`, `is_placeholder_query`) from core Soulseek candidate scoring (`search_helper.py`).
+- **Automated Quality & CRAP Score Gate (`scripts/check_quality.py`)**: Enforces 100% type annotation coverage, zero explicit `Any` usage, per-function Cyclomatic Complexity ($\le 10$), CRAP score ($\le 15.0$), and max `if` nesting depth ($\le 2$) in CI and GitHub Step Summaries.
+
+### Changed
+
+- **Zero-CPU Idle Bridge & Early-Settle Search**: `nicotine_mcp_bridge` now short-circuits `file-search-response` events immediately when no MCP search is active, runs on `ThreadingHTTPServer` so `/status` and `/downloads` never block behind `/search`, and settles early (`0.6s` window) once $\ge 5$ free-slot results arrive instead of busy-polling `time.sleep(0.1)` for the full 6 seconds.
+- **100% Narrow Type Coverage**: Replaced all 61 `Any` usages across `src/nicotine_mcp` and `src/nicotine_plugin` with narrow `TypedDict`s, `Protocol`s, and `Sequence`/`Mapping` contracts; added `src/nicotine_plugin` to `ty check` and `pytest --cov` (93%+ coverage).
+- **Stateless Bridge URL Resolution**: `DesktopBridgeAdapter` no longer caches a sticky `_base_url` across requests, recovering automatically if Nicotine+ restarts or WSL gateway IPs change.
+- **Security & Dependency Upgrades**: Upgraded `mcp>=2.3.0`, `pydantic>=2.14.1`, `ruff`, `ty`, and transitive dependencies (`pip-audit` reports 0 vulnerabilities); removed unused `cryptography` dependency and dead `set_credentials` tool.
+
+## [0.7.2] - 2026-08-23
+
+### Fixed
+
+- Flattened nested `{username: {virtual_path: Transfer}}` dictionaries in the bridge `/downloads` endpoint so active and queued transfers are never dropped.
+
+## [0.7.1] - 2026-08-23
+
+### Fixed
+
+- Documented `NICOTINE_BRIDGE_HOST` loopback bind behavior, hardened `clear_downloads` response validation, and fixed mock adapter active download count tracking.
+
+## [0.7.0] - 2026-08-23
+
+### Fixed
+
+- Prevented `filter_and_rank_results` from mutating cached `SearchResultItem` scores in place.
+- Bound bridge HTTP server to `127.0.0.1` by default for local security.
+- Improved `NicotineEngine.get_instance` lifecycle replacement and bridge plugin unit testability.
+
+## [0.6.0] - 2026-08-23
+
+### Changed
+
+- Unified filtering in `search_helper`, simplified `SoulseekClientPort`, added `DesktopBridgeAdapter.probe_bridge`, and added explicit transfer status vocabulary mapping.
+
+## [0.5.0] - 2026-08-23
+
+### Fixed
+
+- Enforced UTF-8 mode in CI workflows for cross-platform build output on Windows runners.
+
+## [0.4.0] - 2026-08-22
+
+### Added
+
+- Soulseek search rate limiting (`SoulseekRateLimiter`), TTL query caching (`SearchResultCache`), and flood protection.
+
+## [0.3.0] - 2026-08-22
+
+### Added
+
+- Desktop bridge plugin, heuristic search ranking, automatic plugin installer (`nicotine-install-plugin`), and DJ tracklist parser.
