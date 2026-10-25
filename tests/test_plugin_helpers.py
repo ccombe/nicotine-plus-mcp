@@ -276,7 +276,8 @@ def test_bridge_bind_host(
         def __init__(self, addr: tuple[str, int], handler: type) -> None:
             recorded.append(addr)
 
-        def serve_forever(self) -> None:
+        @staticmethod
+        def serve_forever() -> None:
             return None
 
     monkeypatch.setattr(plugin, "HTTPServer", FakeHTTPServer)

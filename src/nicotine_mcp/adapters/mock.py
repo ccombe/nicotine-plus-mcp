@@ -44,7 +44,7 @@ class MockSoulseekAdapter:
         timeout_seconds: float = 6.0,
     ) -> list[SearchResultItem]:
         await asyncio.sleep(0)
-        del timeout_seconds
+        _ = timeout_seconds
         if not self.mock_results:
             return []
         q_lower = query.lower()

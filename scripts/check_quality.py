@@ -89,9 +89,7 @@ def _build_fn_metric(
 
 
 def _count_arg_types(tree: ast.AST) -> tuple[int, int]:
-    args = [
-        n for n in ast.walk(tree) if isinstance(n, ast.arg) and n.arg not in ("self", "cls")
-    ]
+    args = [n for n in ast.walk(tree) if isinstance(n, ast.arg) and n.arg not in ("self", "cls")]
     ann = sum(1 for a in args if a.annotation is not None)
     return ann, len(args) - ann
 
@@ -110,9 +108,7 @@ def _analyze_file(
     ]
     annotated, unannotated = _count_arg_types(tree)
 
-    fns = [
-        n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-    ]
+    fns = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     fn_ann = sum(1 for fn in fns if fn.returns is not None)
     annotated += fn_ann
     unannotated += len(fns) - fn_ann
@@ -180,7 +176,8 @@ def main() -> int:
     print("=" * 88)
     print(
         f"Functions: {len(metrics)} | Avg CC: {avg_cc:.1f} | Avg CRAP: {avg_crap:.1f} | "
-        f"Max CRAP: {max_crap:.1f} | Type Coverage: {type_cov_pct:.1f}% ({annotated}/{total_slots}) | "
+        f"Max CRAP: {max_crap:.1f} | "
+        f"Type Coverage: {type_cov_pct:.1f}% ({annotated}/{total_slots}) | "
         f"Explicit Any: {len(any_locations)}"
     )
     print("-" * 88)
