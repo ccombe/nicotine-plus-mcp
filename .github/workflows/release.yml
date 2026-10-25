@@ -15,9 +15,104 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  prepare-release:
+    name: Prepare Release & Tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.get_version.outputs.VERSION }}
+      exists: ${{ steps.check_release.outputs.exists }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Extract Version from __init__.py
+        id: get_version
+        run: |
+          VERSION=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/nicotine_mcp/__init__.py)
+          echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Extracted version: ${VERSION}"
+
+      - name: Check if Release Exists
+        id: check_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="v${{ steps.get_version.outputs.VERSION }}"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG_NAME already exists. Skipping release creation."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG_NAME does not exist. Proceeding."
+          fi
+
+      - name: Create Git Tag and Release from CHANGELOG.md
+        if: steps.check_release.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.get_version.outputs.VERSION }}
+          REPO: ${{ github.repository }}
+        run: |
+          TAG_NAME="v${VERSION}"
+          if ! git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG_NAME" -m "Release $TAG_NAME"
+            git push origin "$TAG_NAME"
+          fi
+
+          python3 - << 'EOF'
+          import os, pathlib, re
+          from scripts.build_binary import package_plugin_zip
+
+          package_plugin_zip()
+          ver = os.environ["VERSION"]
+          repo = os.environ["REPO"]
+          cl = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8") if pathlib.Path("CHANGELOG.md").exists() else ""
+          m = re.search(rf"(?ms)^## \[{re.escape(ver)}\].*?(?=^## \[|\Z)", cl)
+          section = m.group(0).strip() if m else "See commit history below."
+
+          notes = f"""### 📦 Download & Quick Start
+
+          - **Bridge Plugin Archive**: [`nicotine_mcp_bridge.zip`](https://github.com/{repo}/releases/download/v{ver}/nicotine_mcp_bridge.zip)
+          - **Standalone Executables**: Pre-built binaries for Windows, Linux, and macOS are attached below.
+
+          ```bash
+          # Or install / upgrade via uv or pip:
+          uv tool install --upgrade nicotine-plus-mcp
+          nicotine-mcp install-plugin
+          nicotine-mcp doctor
+          ```
+
+          ---
+
+          ### 📋 Published Changelog
+
+          {section}
+
+          *See [CHANGELOG.md](https://github.com/{repo}/blob/master/CHANGELOG.md) for full version history.*
+          """
+          pathlib.Path("notes.md").write_text(notes.strip() + "\n", encoding="utf-8")
+          EOF
+
+          gh release create "$TAG_NAME" \
+            src/nicotine_plugin/nicotine_mcp_bridge.zip \
+            --title "nicotine-plus-mcp v${VERSION}" \
+            --notes-file notes.md \
+            --latest
+
   build-binaries:
-    name: Test & Build Binary (${{ matrix.os }})
+    name: Test & Upload Binary (${{ matrix.os }})
+    needs: prepare-release
+    if: needs.prepare-release.outputs.exists == 'false'
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -42,144 +137,18 @@ jobs:
           uv sync --locked --all-groups --no-install-project --no-build
           uv run --locked --no-project --no-build poe release
 
-      - name: Rename Binary for Release
+      - name: Upload Binary to GitHub Release
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: "v${{ needs.prepare-release.outputs.version }}"
         run: |
           SUFFIX="${{ runner.os }}-${{ runner.arch }}"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            mv dist/nicotine-mcp.exe "dist/nicotine-mcp-${SUFFIX}.exe"
+            ASSET="dist/nicotine-mcp-${SUFFIX}.exe"
+            mv dist/nicotine-mcp.exe "$ASSET"
           else
-            mv dist/nicotine-mcp "dist/nicotine-mcp-${SUFFIX}"
+            ASSET="dist/nicotine-mcp-${SUFFIX}"
+            mv dist/nicotine-mcp "$ASSET"
           fi
-
-      - name: Upload Binary Artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nicotine-mcp-${{ runner.os }}-${{ runner.arch }}
-          path: dist/nicotine-mcp-*
-          if-no-files-found: error
-
-      - name: Upload Plugin Zip Artifact
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nicotine_mcp_bridge-plugin-zip
-          path: src/nicotine_plugin/nicotine_mcp_bridge.zip
-          if-no-files-found: error
-
-  publish-release:
-    name: Publish GitHub Release
-    needs: build-binaries
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Extract Version from __init__.py
-        id: get_version
-        run: |
-          VERSION=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/nicotine_mcp/__init__.py)
-          echo "VERSION=${VERSION}" >> $GITHUB_OUTPUT
-          echo "Extracted version: ${VERSION}"
-
-      - name: Check if Release Exists
-        id: check_release
-        run: |
-          TAG_NAME="v${{ steps.get_version.outputs.VERSION }}"
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            echo "exists=true" >> $GITHUB_OUTPUT
-            echo "Release $TAG_NAME already exists. Skipping release creation."
-          else
-            echo "exists=false" >> $GITHUB_OUTPUT
-            echo "Release $TAG_NAME does not exist. Proceeding."
-          fi
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Download All Build Artifacts
-        if: steps.check_release.outputs.exists == 'false'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Generate SHA-256 Checksums & Release Notes from CHANGELOG.md
-        if: steps.check_release.outputs.exists == 'false'
-        run: |
-          VERSION="${{ steps.get_version.outputs.VERSION }}"
-          REPO="${{ github.repository }}"
-          cd dist
-          sha256sum -- * > SHA256SUMS.txt
-          cd ..
-
-          python3 - << 'EOF'
-          import os, pathlib, re
-          ver = os.environ["VERSION"]
-          repo = os.environ["REPO"]
-          cl = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8") if pathlib.Path("CHANGELOG.md").exists() else ""
-          m = re.search(rf"(?ms)^## \[{re.escape(ver)}\].*?(?=^## \[|\Z)", cl)
-          section = m.group(0).strip() if m else "See commit history below."
-          checksums = pathlib.Path("dist/SHA256SUMS.txt").read_text(encoding="utf-8").strip()
-
-          notes = f"""### 📦 Download & Quick Start
-
-          - **Bridge Plugin Archive**: [`nicotine_mcp_bridge.zip`](https://github.com/{repo}/releases/download/v{ver}/nicotine_mcp_bridge.zip)
-          - **Standalone Executables**: Pre-built binaries for Windows, Linux, and macOS are attached below.
-
-          ```bash
-          # Or install / upgrade via uv or pip:
-          uv tool install --upgrade nicotine-plus-mcp
-          nicotine-mcp install-plugin
-          nicotine-mcp doctor
-          ```
-
-          ---
-
-          ### 📋 Published Changelog
-
-          {section}
-
-          *See [CHANGELOG.md](https://github.com/{repo}/blob/master/CHANGELOG.md) for full version history.*
-
-          <details>
-          <summary><b>SHA-256 Checksums</b></summary>
-
-          ```text
-          {checksums}
-          ```
-
-          </details>
-          """
-          pathlib.Path("notes.md").write_text(notes.strip() + "\n", encoding="utf-8")
-          EOF
-        env:
-          VERSION: ${{ steps.get_version.outputs.VERSION }}
-          REPO: ${{ github.repository }}
-
-      - name: Create Git Tag if Missing
-        if: steps.check_release.outputs.exists == 'false'
-        run: |
-          TAG_NAME="v${{ steps.get_version.outputs.VERSION }}"
-          if ! git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git tag -a "$TAG_NAME" -m "Release $TAG_NAME"
-            git push origin "$TAG_NAME"
-          fi
-
-      - name: Create GitHub Release with Changelog
-        if: steps.check_release.outputs.exists == 'false'
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
-        with:
-          tag_name: "v${{ steps.get_version.outputs.VERSION }}"
-          name: "nicotine-plus-mcp v${{ steps.get_version.outputs.VERSION }}"
-          body_path: notes.md
-          files: |
-            dist/**
-          generate_release_notes: true
-          make_latest: true
+          gh release upload "$TAG_NAME" "$ASSET" --clobber
