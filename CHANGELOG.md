@@ -5,6 +5,12 @@ All notable changes to `nicotine-plus-mcp` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-10-25
+
+### Fixed
+
+- Updated automated GitHub Release workflow (`release.yml`) to stage cross-platform binaries on a draft release before atomically tagging and publishing immutable releases, avoiding GitHub Actions temporary artifact storage quotas.
+
 ## [0.8.0] - 2026-10-25
 
 ### Added
