@@ -5,6 +5,12 @@ All notable changes to `nicotine-plus-mcp` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.3] - 2026-10-25
+
+### Fixed
+
+- Fixed `AttributeError: type object 'TransferStatus' has no attribute 'DOWNLOADING'` when loading `nicotine_mcp_bridge` in Nicotine+ 3.3+, where `TransferStatus` defines `TRANSFERRING` (`"Transferring"`) instead of `DOWNLOADING` at module import time.
+
 ## [0.8.2] - 2026-10-25
 
 ### Fixed

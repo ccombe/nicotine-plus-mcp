@@ -127,9 +127,35 @@ def test_status_vocabularies_stay_in_sync() -> None:
 
 
 def test_determine_transfer_status_known_members_map() -> None:
+    assert plugin._determine_transfer_status(TransferStatus.TRANSFERRING, "") == "DOWNLOADING"
     assert plugin._determine_transfer_status(TransferStatus.DOWNLOADING, "") == "DOWNLOADING"
     assert plugin._determine_transfer_status(TransferStatus.WAITING, "") == "WAITING"
     assert plugin._determine_transfer_status(TransferStatus.ESTABLISHING, "") == "ESTABLISHING"
+    assert plugin._determine_transfer_status(TransferStatus.FILTERED, "") == "FILTERED"
+
+
+def test_build_status_mapping_tolerates_nicotine_33_transfer_status() -> None:
+    """Nicotine+ 3.3+ defines TRANSFERRING instead of DOWNLOADING on TransferStatus."""
+
+    class ModernTransferStatus:
+        QUEUED = "Queued"
+        GETTING_STATUS = "Getting status"
+        TRANSFERRING = "Transferring"
+        PAUSED = "Paused"
+        CANCELLED = "Cancelled"
+        FILTERED = "Filtered"
+        FINISHED = "Finished"
+        USER_LOGGED_OFF = "User logged off"
+        CONNECTION_CLOSED = "Connection closed"
+        CONNECTION_TIMEOUT = "Connection timeout"
+        DOWNLOAD_FOLDER_ERROR = "Download folder error"
+        LOCAL_FILE_ERROR = "Local file error"
+
+    mapping = plugin._build_status_mapping(ModernTransferStatus)
+    assert mapping[ModernTransferStatus.TRANSFERRING] == "DOWNLOADING"
+    assert mapping[ModernTransferStatus.QUEUED] == "QUEUED"
+    assert mapping[ModernTransferStatus.FINISHED] == "FINISHED"
+    assert mapping[ModernTransferStatus.FILTERED] == "FILTERED"
 
 
 def test_determine_transfer_status_unknown_is_not_queued() -> None:
