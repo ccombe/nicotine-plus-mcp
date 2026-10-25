@@ -262,21 +262,40 @@ def _parse_search_response_items(msg: object, user: str) -> list[WireSearchResul
     return items
 
 
-_STATUS_MAPPING: dict[object, str] = {
-    TransferStatus.DOWNLOADING: "DOWNLOADING",
-    TransferStatus.QUEUED: "QUEUED",
-    TransferStatus.FINISHED: "FINISHED",
-    TransferStatus.PAUSED: "PAUSED",
-    TransferStatus.GETTING_STATUS: "GETTING_STATUS",
-    TransferStatus.INITIALIZING: "INITIALIZING",
-    TransferStatus.WAITING: "WAITING",
-    TransferStatus.ESTABLISHING: "ESTABLISHING",
-    TransferStatus.CANCELLED: "CANCELLED",
-    TransferStatus.FAILED: "FAILED",
-    TransferStatus.ABORTED: "ABORTED",
-    TransferStatus.DISCONNECTED: "DISCONNECTED",
-    TransferStatus.REJECTED: "REJECTED",
-}
+_STATUS_ATTR_TO_WIRE: tuple[tuple[str, str], ...] = (
+    ("TRANSFERRING", "DOWNLOADING"),
+    ("DOWNLOADING", "DOWNLOADING"),
+    ("QUEUED", "QUEUED"),
+    ("FINISHED", "FINISHED"),
+    ("PAUSED", "PAUSED"),
+    ("GETTING_STATUS", "GETTING_STATUS"),
+    ("INITIALIZING", "INITIALIZING"),
+    ("WAITING", "WAITING"),
+    ("ESTABLISHING", "ESTABLISHING"),
+    ("FILTERED", "FILTERED"),
+    ("CANCELLED", "CANCELLED"),
+    ("FAILED", "FAILED"),
+    ("ABORTED", "ABORTED"),
+    ("DISCONNECTED", "DISCONNECTED"),
+    ("REJECTED", "REJECTED"),
+    ("USER_LOGGED_OFF", "DISCONNECTED"),
+    ("CONNECTION_CLOSED", "FAILED"),
+    ("CONNECTION_TIMEOUT", "FAILED"),
+    ("DOWNLOAD_FOLDER_ERROR", "FAILED"),
+    ("LOCAL_FILE_ERROR", "FAILED"),
+)
+
+
+def _build_status_mapping(status_cls: object) -> dict[object, str]:
+    mapping: dict[object, str] = {}
+    for attr_name, wire_status in _STATUS_ATTR_TO_WIRE:
+        val = getattr(status_cls, attr_name, None)
+        if val is not None:
+            mapping[val] = wire_status
+    return mapping
+
+
+_STATUS_MAPPING: dict[object, str] = _build_status_mapping(TransferStatus)
 
 _FAILED_INDICATORS = (
     "not shared",
@@ -286,6 +305,7 @@ _FAILED_INDICATORS = (
     "cancel",
     "error",
     "fail",
+    "logged off",
 )
 
 
