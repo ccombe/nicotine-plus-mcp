@@ -43,3 +43,7 @@ class SoulseekClientPort(Protocol):
     async def clear_downloads(self) -> int:
         """Clears completed transfers and returns count of cleared items."""
         ...
+
+    async def cancel_download(self, transfer_id: str) -> dict[str, object]:
+        """Stops and removes one transfer identified by 'user:virtual_path'."""
+        ...

@@ -14,7 +14,7 @@ from nicotine_mcp.types import (
     TransferStatusEnum,
 )
 
-__version__ = "0.8.3"
+__version__ = "0.9.0"
 
 __all__ = [
     "AutoDownloadSelection",

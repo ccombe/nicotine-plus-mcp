@@ -5,6 +5,16 @@ All notable changes to `nicotine-plus-mcp` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-11-23
+
+### Added
+
+- `cancel_download(transfer_id)` MCP tool: stop and remove a queued or active transfer by the `user:virtual_path` id returned by `get_downloads_status`. Wired through the port, bridge/mock adapters, engine and the bridge plugin's `/cancel` endpoint; already-downloaded files are left untouched.
+
+### Fixed
+
+- WSL plugin-directory discovery no longer crashes when another user profile under `/mnt/c/Users` is unreadable.
+
 ## [0.8.3] - 2026-10-25
 
 ### Fixed

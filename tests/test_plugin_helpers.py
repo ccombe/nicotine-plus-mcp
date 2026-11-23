@@ -258,8 +258,40 @@ def test_handle_bridge_post_routes() -> None:
     code, data = plugin._handle_bridge_post(fake, "/clear_finished", {})
     assert code == 200 and data == {"success": True, "cleared_count": 2}
 
+    fake.cancel_download.return_value = {
+        "success": True,
+        "transfer_id": "peer:Music/Song.mp3",
+        "message": "Cancelled",
+    }
+    code, data = plugin._handle_bridge_post(fake, "/cancel", {"transfer_id": "peer:Music/Song.mp3"})
+    assert code == 200 and isinstance(data, dict) and data["success"] is True
+
     code, data = plugin._handle_bridge_post(fake, "/nope", {})
     assert code == 404
+
+
+def test_cancel_download_removes_matching_transfer(
+    plugin_instance: plugin.Plugin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The stub's invoke_main_thread is a no-op; call directly to observe the effect.
+    monkeypatch.setattr(plugin, "events", SimpleNamespace())
+    transfer = _FakeTransfer(status=TransferStatus.DOWNLOADING)
+    abort = MagicMock()
+    clear = MagicMock()
+    fake_downloads = SimpleNamespace(
+        transfers={"peerMusic/Song.mp3": transfer}, abort_downloads=abort, clear_downloads=clear
+    )
+    plugin_instance.core.downloads = fake_downloads  # ty: ignore[invalid-assignment]
+
+    res = plugin_instance.cancel_download("peer:Music/Song.mp3")
+    assert res["success"] is True
+    abort.assert_called_once_with({transfer: None})
+    clear.assert_called_once_with(downloads=[transfer])
+
+    missing = plugin_instance.cancel_download("peer:Missing.mp3")
+    assert missing["success"] is False
+    invalid = plugin_instance.cancel_download("no-separator")
+    assert invalid["success"] is False
 
 
 # ── C3: bind host defaults to loopback ──────────────────────────────────────

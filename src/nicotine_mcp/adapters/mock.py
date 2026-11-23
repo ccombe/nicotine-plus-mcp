@@ -82,3 +82,16 @@ class MockSoulseekAdapter:
         count = len(self.downloads_status)
         self.downloads_status.clear()
         return count
+
+    async def cancel_download(self, transfer_id: str) -> dict[str, object]:
+        await asyncio.sleep(0)
+        before = len(self.downloads_status)
+        self.downloads_status = [d for d in self.downloads_status if d.id != transfer_id]
+        cancelled = before != len(self.downloads_status)
+        return {
+            "success": cancelled,
+            "transfer_id": transfer_id,
+            "message": f"Cancelled '{transfer_id}'"
+            if cancelled
+            else f"No transfer '{transfer_id}' found",
+        }

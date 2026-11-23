@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -24,6 +25,30 @@ def test_adapters_implement_soulseek_client_port() -> None:
 
     assert isinstance(mock_adapter, SoulseekClientPort)
     assert isinstance(bridge_adapter, SoulseekClientPort)
+
+
+@pytest.mark.asyncio
+async def test_cancel_download_via_mock_adapter(fast_rate_limiter) -> None:
+    """Engine delegates cancel to the adapter; mock removes the transfer."""
+    adapter = MockSoulseekAdapter()
+    await adapter.enqueue_download("peer", "Music/Song.mp3", 1000)
+    engine = NicotineEngine(adapter=adapter, rate_limiter=fast_rate_limiter)
+
+    res = await engine.cancel_download("peer:Music/Song.mp3")
+    assert res["success"] is True
+    assert await adapter.get_downloads_status() == []
+
+
+@pytest.mark.asyncio
+async def test_bridge_adapter_cancel_sends_transfer_id() -> None:
+    adapter = DesktopBridgeAdapter(base_url="http://127.0.0.1:8088")
+    response = {"success": True, "transfer_id": "peer:Music/Song.mp3", "message": "Cancelled"}
+    with patch.object(adapter, "raw_http_request", return_value=response) as request:
+        result = await adapter.cancel_download("peer:Music/Song.mp3")
+    request.assert_called_once_with(
+        "cancel", method="POST", data={"transfer_id": "peer:Music/Song.mp3"}, timeout=4.0
+    )
+    assert result == response
 
 
 def test_create_adapter_factory(monkeypatch: pytest.MonkeyPatch) -> None:
