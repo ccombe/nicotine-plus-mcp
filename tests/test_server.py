@@ -27,6 +27,7 @@ async def test_server_tools_registered() -> None:
         "queue_download",
         "get_downloads_status",
         "clear_finished_downloads",
+        "cancel_download",
         "get_connection_status",
         "install_bridge_plugin",
     }

@@ -290,3 +290,11 @@ class DesktopBridgeAdapter:
         if not isinstance(res, dict):
             raise NicotineBridgeError(f"Unexpected clear_finished response: {type(res).__name__}")
         return _to_int(res.get("cleared_count", 0))
+
+    async def cancel_download(self, transfer_id: str) -> dict[str, object]:
+        res = await self._run_http(
+            "cancel", method="POST", data={"transfer_id": transfer_id}, timeout=4.0
+        )
+        if not isinstance(res, dict):
+            raise NicotineBridgeError(f"Unexpected cancel response: {type(res).__name__}")
+        return {str(k): v for k, v in res.items()}

@@ -110,6 +110,9 @@ def _handle_bridge_post(
     if path == "/clear_finished":
         count = plugin_instance.clear_finished_downloads()
         return 200, {"success": True, "cleared_count": count}
+    if path == "/cancel":
+        res = plugin_instance.cancel_download(str(payload.get("transfer_id", "")))
+        return 200, res
     return 404, {"error": "Not found"}
 
 
@@ -597,3 +600,41 @@ class Plugin(BasePlugin):
         count = len(finished)
         self.core.downloads.clear_downloads(statuses=[TransferStatus.FINISHED])
         return count
+
+    def cancel_download(self, transfer_id: str) -> dict[str, object]:
+        """Stop and remove a transfer identified as 'user:virtual_path'."""
+        user, separator, virtual_path = transfer_id.partition(":")
+        if not separator or not user or not virtual_path:
+            return {
+                "success": False,
+                "transfer_id": transfer_id,
+                "message": "transfer_id must be 'user:virtual_path'",
+            }
+
+        downloads = self.core.downloads
+        transfers = getattr(downloads, "transfers", {})
+        transfer = transfers.get(user + virtual_path) if isinstance(transfers, dict) else None
+        if transfer is None:
+            return {
+                "success": False,
+                "transfer_id": transfer_id,
+                "message": f"No transfer '{transfer_id}' found",
+            }
+
+        def abort_and_clear() -> None:
+            abort = getattr(downloads, "abort_downloads", None)
+            if callable(abort):
+                abort({transfer: None})
+            clear = getattr(downloads, "clear_downloads", None)
+            if callable(clear):
+                clear(downloads=[transfer])
+
+        if hasattr(events, "invoke_main_thread"):
+            events.invoke_main_thread(abort_and_clear)
+        else:
+            abort_and_clear()
+        return {
+            "success": True,
+            "transfer_id": transfer_id,
+            "message": f"Cancelled '{transfer_id}'",
+        }

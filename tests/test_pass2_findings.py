@@ -130,6 +130,10 @@ class _CountingStatusAdapter:
     async def clear_downloads():
         return 0
 
+    @staticmethod
+    async def cancel_download(transfer_id: str):
+        return {"success": False, "transfer_id": transfer_id, "message": "not supported"}
+
 
 @pytest.mark.asyncio
 async def test_exclude_user_fetched_once_across_searches(fast_rate_limiter) -> None:

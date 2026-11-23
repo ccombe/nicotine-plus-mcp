@@ -13,6 +13,7 @@ from nicotine_mcp.exceptions import NicotineMCPError
 from nicotine_mcp.install_plugin import diagnose_bridge
 from nicotine_mcp.install_plugin import install_plugin as _install_plugin
 from nicotine_mcp.types import (
+    CancelDownloadResponse,
     ClearDownloadsResponse,
     InstallPluginResponse,
     QueueDownloadResponse,
@@ -162,6 +163,30 @@ async def clear_finished_downloads() -> ClearDownloadsResponse:
     engine = NicotineEngine.get_instance()
     cleared_count = await engine.clear_downloads()
     return {"success": True, "cleared_count": cleared_count}
+
+
+@server.tool(
+    description=(
+        "Cancel (stop and remove) a queued or active download by its transfer_id from get_downloads_status. "
+        "Already-downloaded files are not deleted."
+    ),
+    annotations=ToolAnnotations(
+        title="Cancel Download",
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=True,
+        open_world_hint=False,
+    ),
+)
+async def cancel_download(transfer_id: str) -> CancelDownloadResponse:
+    """Cancels one transfer in the Nicotine+ client."""
+    engine = NicotineEngine.get_instance()
+    result = await engine.cancel_download(transfer_id)
+    return {
+        "success": bool(result.get("success", False)),
+        "transfer_id": str(result.get("transfer_id", transfer_id)),
+        "message": str(result.get("message", "")),
+    }
 
 
 @server.tool(

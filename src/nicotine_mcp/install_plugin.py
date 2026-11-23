@@ -34,16 +34,30 @@ def _is_wsl() -> bool:
 def _wsl_windows_plugins_dir(users_root: Path | None = None) -> Path | None:
     """Locate the Windows Nicotine+ plugins dir from inside WSL via /mnt/c/."""
     root = users_root if users_root is not None else Path("/mnt/c/Users")
-    if not root.is_dir():
-        return None
     skip = {"Default", "Default User", "Public", "All Users", "desktop.ini"}
-    valid_users = [d for d in sorted(root.iterdir()) if d.is_dir() and d.name not in skip]
+    try:
+        if not root.is_dir():
+            return None
+        entries = sorted(root.iterdir())
+    except OSError:
+        return None
+
+    valid_users: list[Path] = []
+    for entry in entries:
+        try:
+            if entry.is_dir() and entry.name not in skip:
+                valid_users.append(entry)
+        except OSError:
+            continue
     if not valid_users:
         return None
 
     for user_dir in valid_users:
-        if (user_dir / "AppData" / "Roaming" / "nicotine").is_dir():
-            return user_dir / "AppData" / "Roaming" / "nicotine" / "plugins"
+        try:
+            if (user_dir / "AppData" / "Roaming" / "nicotine").is_dir():
+                return user_dir / "AppData" / "Roaming" / "nicotine" / "plugins"
+        except OSError:
+            continue
 
     return valid_users[0] / "AppData" / "Roaming" / "nicotine" / "plugins"
 

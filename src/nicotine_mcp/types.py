@@ -35,6 +35,14 @@ class ClearDownloadsResponse(TypedDict):
     cleared_count: int
 
 
+class CancelDownloadResponse(TypedDict):
+    """Result returned by cancel_download tool."""
+
+    success: bool
+    transfer_id: str
+    message: str
+
+
 class InstallPluginResponse(TypedDict, total=False):
     """Result returned by install_bridge_plugin tool."""
 

@@ -161,6 +161,10 @@ class NicotineEngine:
         """Clears completed transfers."""
         return await self._adapter.clear_downloads()
 
+    async def cancel_download(self, transfer_id: str) -> dict[str, object]:
+        """Stops and removes one queued or active transfer."""
+        return await self._adapter.cancel_download(transfer_id)
+
     @staticmethod
     def _check_skip_query(query: str, cleaned_query: str) -> str | None:
         if not cleaned_query:
