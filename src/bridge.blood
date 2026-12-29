@@ -1,0 +1,443 @@
+/// Desktop Bridge HTTP Adapter implementing `SoulseekClient` over local HTTP REST IPC.
+namespace nicotine_mcp
+
+priv const DEFAULT_SERVER_ADDR: str = "server.slsknet.org:2242"
+
+priv fn hex_nibble(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    let lo = std.text.ascii_lower(b)
+    if lo >= 'a' && lo <= 'f' { return .Some((lo - 'a') + 10u8) }
+    .None
+}
+
+priv fn parse_hex_byte(s: str, at: u64) -> Option<u8> {
+    if at + 2 > s.len() { return .None }
+    let .Some(hi) = hex_nibble(s.byte(at)) else { return .None }
+    let .Some(lo) = hex_nibble(s.byte(at + 1)) else { return .None }
+    .Some((hi << 4) | lo)
+}
+
+/// Parses one line of `/proc/net/route` into a dotted IPv4 default gateway address.
+pub fn parse_route_line(line: str) -> Option<str> {
+    let fields: Vec<str> = []
+    let cur = std.bytes.Bytes.new()
+    for i in 0..=line.len() {
+        let is_ws = i == line.len() || line.byte(i) == ' ' || line.byte(i) == '\t' || line.byte(i) == '\r'
+        if !is_ws {
+            cur.push_byte(line.byte(i))
+            continue
+        }
+        if !cur.is_empty() {
+            let tok = std.text.from_utf8_slice(cur.view_of()) catch {
+                std.Malformed { .. } => {
+                    cur.clear()
+                    continue
+                }
+            }
+            fields.push(move tok)
+            cur.clear()
+        }
+    }
+    if fields.len() < 3 || fields[1] != "00000000" { return .None }
+    let gw = fields[2]
+    if gw.len() != 8 { return .None }
+    let .Some(o0) = parse_hex_byte(gw, 6) else { return .None }
+    let .Some(o1) = parse_hex_byte(gw, 4) else { return .None }
+    let .Some(o2) = parse_hex_byte(gw, 2) else { return .None }
+    let .Some(o3) = parse_hex_byte(gw, 0) else { return .None }
+    .Some("$o0.$o1.$o2.$o3")
+}
+
+/// Reads the WSL default gateway IPv4 address from `/proc/net/route`, if present.
+pub fn get_wsl_gateway_ip() -> Option<str> needs { std.sys.Fs } {
+    let content = std.sys.Fs.read_text("/proc/net/route") catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return .None
+    }
+    for line in content.lines() {
+        if parse_route_line(line) is .Some(ip) {
+            return .Some(ip)
+        }
+    }
+    .None
+}
+
+/// Resolves ordered candidate bridge base URLs (explicit override, env var, WSL gateway, loopback).
+pub fn get_candidate_bridge_urls(override_url: Option<str> = .None) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    if override_url is .Some(u) && !u.is_empty() {
+        return [u.clone()]
+    }
+    if std.sys.Env.var("NICOTINE_BRIDGE_URL") is .Some(explicit) && !explicit.is_empty() {
+        return [explicit]
+    }
+    let candidates: Vec<str> = ["http://127.0.0.1:8088", "http://localhost:8088"]
+    if !(std.sys.Fs.exists("/proc/version") ?? false) {
+        return candidates
+    }
+    if get_wsl_gateway_ip() is .Some(wsl_ip) && !wsl_ip.is_empty() {
+        let out: Vec<str> = ["http://$wsl_ip:8088"]
+        for c in candidates { out.push(c.clone()) }
+        return out
+    }
+    candidates
+}
+
+priv fn join_url(base: str, path: str) -> str {
+    let b = trim_ascii_chars(base, "/")
+    let p = trim_ascii_chars(path, "/")
+    "$b/$p"
+}
+
+priv fn format_url_list(urls: [str]) -> str {
+    let owned: Vec<str> = []
+    for u in urls { owned.push("'$u'") }
+    "[${std.text.join(owned, ", ")}]"
+}
+
+/// Sends one HTTP request across candidate base URLs, failing with `BridgeError` if all fail.
+pub fn raw_http_request(
+    urls: [str],
+    path: str,
+    method: http.Method,
+    body_json: Option<str>,
+    timeout_ms: u64,
+) -> str needs { http.Client } fails { BridgeError } {
+    let last_err = ""
+    for base in urls {
+        let url = join_url(base, path)
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            fail BridgeError { message: "Unsupported URL scheme: $url" }
+        }
+        let req = http.ClientRequest.new(method, url)
+            .with_timeout(http.ClientTimeout {
+                connect_ms: timeout_ms
+                headers_ms: timeout_ms
+                idle_ms: timeout_ms
+                total_ms: timeout_ms
+            })
+        req = req.with_header("Content-Type", "application/json") catch {
+            err => fail BridgeError { message: "Invalid header: $err" }
+        }
+        req = req.with_header("Accept", "application/json") catch {
+            err => fail BridgeError { message: "Invalid header: $err" }
+        }
+        if body_json is .Some(payload) {
+            req = req.with_json_body(payload)
+        }
+        let resp = http.Client.execute(req) catch {
+            err => {
+                last_err = err.describe()
+                continue
+            }
+        }
+        if resp.status < 200u16 || resp.status >= 300u16 {
+            last_err = "HTTP ${resp.status}"
+            continue
+        }
+        if resp.body.is_empty() {
+            return "{}"
+        }
+        let text = std.text.from_utf8(resp.body) catch {
+            std.Malformed { .. } => fail BridgeError { message: "Desktop client bridge error: invalid UTF-8 response" }
+        }
+        return text
+    }
+    let checked = format_url_list(urls)
+    let suffix = if last_err.is_empty() { "" } else { " ($last_err)" }
+    fail BridgeError {
+        message: "Unable to connect to Nicotine+ desktop client (checked $checked)$suffix. Please make sure the Nicotine+ desktop application is running and the 'Nicotine+ MCP Bridge' plugin is enabled in Preferences -> Plugins."
+    }
+}
+
+priv fn cursor_to_i64(c: std.json.Cursor, key: str, fallback: i64) -> i64 {
+    let .Some(v) = (c.opt_field(key) ?? .None) else { return fallback }
+    match v.kind() ?? .Null {
+        .Number => {
+            if (try v.as_i64()) is .Ok(n) { return n }
+            let f = v.as_f64() catch { std.json.Bad { .. } => return fallback }
+            f.to_i64()
+        }
+        .Bool => if v.as_bool() ?? false { 1 } else { 0 }
+        .Str => std.num.parse_i64(v.as_str() ?? "") ?? fallback
+        _ => fallback
+    }
+}
+
+priv fn cursor_to_f64(c: std.json.Cursor, key: str, fallback: f64) -> f64 {
+    let .Some(v) = (c.opt_field(key) ?? .None) else { return fallback }
+    match v.kind() ?? .Null {
+        .Number => v.as_f64() ?? fallback
+        .Str => std.num.parse_f64(v.as_str() ?? "") ?? fallback
+        _ => fallback
+    }
+}
+
+priv fn cursor_opt_i64(c: std.json.Cursor, key: str) -> Option<i64> {
+    let .Some(v) = (c.opt_field(key) ?? .None) else { return .None }
+    match v.kind() ?? .Null {
+        .Number => (try v.as_i64()).ok()
+        .Bool => .Some(if v.as_bool() ?? false { 1 } else { 0 })
+        .Str => {
+            let s = v.as_str() catch { std.json.Bad { .. } => return .None }
+            (try std.num.parse_i64(s)).ok()
+        }
+        _ => .None
+    }
+}
+
+priv fn cursor_opt_str(c: std.json.Cursor, key: str) -> Option<str> {
+    let .Some(v) = (c.opt_field(key) ?? .None) else { return .None }
+    match v.kind() ?? .Null {
+        .Null => .None
+        .Str => (try v.as_str()).ok()
+        _ => .None
+    }
+}
+
+priv fn cursor_str_or(c: std.json.Cursor, key: str, fallback: str) -> str {
+    cursor_opt_str(c, key) ?? fallback
+}
+
+priv fn cursor_bool_or(c: std.json.Cursor, key: str, fallback: bool) -> bool {
+    let .Some(v) = (c.opt_field(key) ?? .None) else { return fallback }
+    match v.kind() ?? .Null {
+        .Bool => v.as_bool() ?? fallback
+        _ => fallback
+    }
+}
+
+priv fn parse_search_item_cursor(c: std.json.Cursor) -> Option<SearchResultItem> {
+    if !((c.kind() ?? .Null) is .Object) { return .None }
+    let .Some(user) = (c.opt_str("user") ?? .None) else { return .None }
+    let .Some(virtual_path) = (c.opt_str("virtual_path") ?? .None) else { return .None }
+    let .Some(filename) = (c.opt_str("filename") ?? .None) else { return .None }
+    let .Some(folder) = (c.opt_str("folder") ?? .None) else { return .None }
+    let .Some(size_bytes) = cursor_opt_i64(c, "size_bytes") else { return .None }
+    let .Some(extension) = (c.opt_str("extension") ?? .None) else { return .None }
+    .Some(SearchResultItem {
+        user
+        virtual_path
+        filename
+        folder
+        size_bytes
+        extension
+        bitrate_kbps: cursor_opt_i64(c, "bitrate_kbps")
+        is_vbr: c.opt_bool("is_vbr") ?? .None
+        duration_seconds: cursor_opt_i64(c, "duration_seconds")
+        sample_rate_hz: cursor_opt_i64(c, "sample_rate_hz")
+        bit_depth: cursor_opt_i64(c, "bit_depth")
+        has_free_slot: cursor_bool_or(c, "has_free_slot", false)
+        queue_position: cursor_to_i64(c, "queue_position", 0)
+        upload_speed_bps: cursor_to_i64(c, "upload_speed_bps", 0)
+        is_private: cursor_bool_or(c, "is_private", false)
+        is_online: cursor_bool_or(c, "is_online", true)
+        score: cursor_to_f64(c, "score", 0.0)
+    })
+}
+
+/// Parses a JSON array of search results, skipping malformed elements cleanly.
+pub fn parse_search_items_json(raw: str) -> Vec<SearchResultItem> {
+    let bv = std.bytes.of_str(raw)
+    let c = std.json.Cursor.new(bv.view_of())
+    if !((c.kind() ?? .Null) is .Array) { return [] }
+    let items: Vec<SearchResultItem> = []
+    let iter = c
+    while (iter.next_elem() ?? .None) is .Some(elem) {
+        if parse_search_item_cursor(elem) is .Some(item) {
+            items.push(move item)
+        }
+    }
+    items
+}
+
+priv fn parse_download_row_cursor(c: std.json.Cursor) -> Option<DownloadStatusItem> {
+    if !((c.kind() ?? .Null) is .Object) { return .None }
+    let user = cursor_str_or(c, "user", "")
+    let vpath = cursor_str_or(c, "virtual_path", "")
+    let id = cursor_str_or(c, "id", "$user:$vpath")
+    let status_raw = cursor_str_or(c, "status", "")
+    let status = TransferStatus.to_wire(TransferStatus.from_plugin_wire(status_raw))
+    // Validate numeric progress_percent when present as a string.
+    let progress: f64 = match c.opt_field("progress_percent") ?? .None {
+        .Some(pv) => match pv.kind() ?? .Null {
+            .Number => pv.as_f64() ?? return .None
+            .Str => std.num.parse_f64(pv.as_str() ?? "") catch { std.Malformed { .. } => return .None }
+            .Null => 0.0
+            _ => return .None
+        }
+        .None => 0.0
+    }
+    .Some(DownloadStatusItem {
+        id
+        user
+        filename: cursor_str_or(c, "filename", "")
+        virtual_path: vpath
+        destination_path: cursor_str_or(c, "destination_path", "")
+        size_bytes: cursor_to_i64(c, "size_bytes", 0)
+        current_bytes: cursor_to_i64(c, "current_bytes", 0)
+        progress_percent: progress
+        speed_bps: cursor_to_i64(c, "speed_bps", 0)
+        queue_position: cursor_to_i64(c, "queue_position", 0)
+        status
+        error_message: cursor_opt_str(c, "error_message")
+    })
+}
+
+/// Synchronously probes the bridge `/status` endpoint using full URL resolution.
+pub fn probe_bridge(override_url: Option<str> = .None, timeout_ms: u64 = 1500u64) -> Option<BridgeProbeStatus> needs { std.sys.Env, std.sys.Fs, http.Client } {
+    let urls = get_candidate_bridge_urls(override_url)
+    let raw = raw_http_request(urls.view_of(), "status", .Get, .None, timeout_ms) catch {
+        BridgeError { .. } => return .None
+    }
+    let bv = std.bytes.of_str(raw)
+    let c = std.json.Cursor.new(bv.view_of())
+    if !((c.kind() ?? .Null) is .Object) { return .None }
+    .Some(BridgeProbeStatus {
+        connected: c.opt_bool("connected") ?? .None
+        is_online: c.opt_bool("is_online") ?? .None
+        username: cursor_opt_str(c, "username")
+        server_address: cursor_opt_str(c, "server_address")
+        download_folder: cursor_opt_str(c, "download_folder")
+        active_downloads_count: cursor_opt_i64(c, "active_downloads_count")
+        queued_downloads_count: cursor_opt_i64(c, "queued_downloads_count")
+        queue_length: cursor_opt_i64(c, "queue_length")
+    })
+}
+
+priv fn disconnected_status() -> ConnectionStatus {
+    ConnectionStatus {
+        connected: false
+        username: .Some("")
+        server_address: DEFAULT_SERVER_ADDR
+        download_folder: .Some("")
+        active_downloads_count: 0
+        queued_downloads_count: 0
+    }
+}
+
+/// Helper structs for JSON request payloads.
+@derive(std.Json)
+priv struct SearchPayload {
+    query: str
+    timeout: f64
+}
+
+@derive(std.Json)
+priv struct DownloadPayload {
+    user: str
+    virtual_path: str
+    size: i64
+}
+
+@derive(std.Json)
+priv struct CancelPayload {
+    transfer_id: str
+}
+
+/// Stateless HTTP adapter layer communicating with the Nicotine+ desktop bridge plugin.
+pub layer DesktopBridge(override_url: Option<str>): SoulseekClient needs { std.sys.Env, std.sys.Fs, http.Client } {
+    fn get_connection_status() -> ConnectionStatus fails { BridgeError } {
+        let urls = get_candidate_bridge_urls(override_url)
+        let raw = raw_http_request(urls.view_of(), "status", .Get, .None, 3000u64) catch {
+            BridgeError { .. } => return disconnected_status()
+        }
+        let bv = std.bytes.of_str(raw)
+        let c = std.json.Cursor.new(bv.view_of())
+        if !((c.kind() ?? .Null) is .Object) { return disconnected_status() }
+        ConnectionStatus {
+            connected: cursor_bool_or(c, "connected", false)
+            username: .Some(cursor_str_or(c, "username", ""))
+            server_address: cursor_str_or(c, "server_address", DEFAULT_SERVER_ADDR)
+            download_folder: .Some(cursor_str_or(c, "download_folder", ""))
+            active_downloads_count: cursor_to_i64(c, "active_downloads_count", 0)
+            queued_downloads_count: cursor_to_i64(c, "queued_downloads_count", 0)
+        }
+    }
+
+    fn search(query: str, timeout_seconds: f64) -> Vec<SearchResultItem> fails { BridgeError } {
+        let urls = get_candidate_bridge_urls(override_url)
+        let body = std.json.encode(SearchPayload { query: query.clone(), timeout: timeout_seconds })
+        let timeout_ms: u64 = ((timeout_seconds + 5.0) * 1000.0).to_u64()
+        let raw = raw_http_request(urls.view_of(), "search", .Post, .Some(body), timeout_ms)?
+        let items = parse_search_items_json(raw)
+        if !items.is_empty() { return items }
+        let gui_raw = raw_http_request(urls.view_of(), "gui_searches", .Get, .None, 3000u64) catch {
+            BridgeError { .. } => return []
+        }
+        parse_search_items_json(gui_raw)
+    }
+
+    fn enqueue_download(user: str, virtual_path: str, size_bytes: i64) -> str fails { BridgeError } {
+        let urls = get_candidate_bridge_urls(override_url)
+        let body = std.json.encode(DownloadPayload {
+            user: user.clone()
+            virtual_path: virtual_path.clone()
+            size: size_bytes
+        })
+        let raw = raw_http_request(urls.view_of(), "download", .Post, .Some(body), 5000u64)?
+        let bv = std.bytes.of_str(raw)
+        let c = std.json.Cursor.new(bv.view_of())
+        if !((c.kind() ?? .Null) is .Object) || !cursor_bool_or(c, "success", false) {
+            let msg = if (c.kind() ?? .Null) is .Object {
+                cursor_opt_str(c, "message") ?? "Failed to enqueue download"
+            } else {
+                "Failed to enqueue download"
+            }
+            fail BridgeError { message: msg }
+        }
+        "$user:$virtual_path"
+    }
+
+    fn get_downloads_status() -> Vec<DownloadStatusItem> fails { BridgeError } {
+        let urls = get_candidate_bridge_urls(override_url)
+        let raw = raw_http_request(urls.view_of(), "downloads", .Get, .None, 4000u64)?
+        let bv = std.bytes.of_str(raw)
+        let c = std.json.Cursor.new(bv.view_of())
+        match c.kind() ?? .Null {
+            .Object => {
+                if (c.opt_field("error") ?? .None) is .Some(err_v) {
+                    let msg = err_v.as_str() ?? "unknown error"
+                    fail BridgeError { message: "Bridge downloads error: $msg" }
+                }
+                []
+            }
+            .Array => {
+                let items: Vec<DownloadStatusItem> = []
+                let iter = c
+                while (iter.next_elem() ?? .None) is .Some(elem) {
+                    if parse_download_row_cursor(elem) is .Some(row) {
+                        items.push(move row)
+                    }
+                }
+                items
+            }
+            _ => []
+        }
+    }
+
+    fn clear_downloads() -> i64 fails { BridgeError } {
+        let urls = get_candidate_bridge_urls(override_url)
+        let raw = raw_http_request(urls.view_of(), "clear_finished", .Post, .Some("{}"), 4000u64)?
+        let bv = std.bytes.of_str(raw)
+        let c = std.json.Cursor.new(bv.view_of())
+        if !((c.kind() ?? .Null) is .Object) {
+            fail BridgeError { message: "Unexpected clear_finished response: expected JSON object" }
+        }
+        cursor_to_i64(c, "cleared_count", 0)
+    }
+
+    fn cancel_download(transfer_id: str) -> CancelDownloadResponse fails { BridgeError } {
+        let urls = get_candidate_bridge_urls(override_url)
+        let body = std.json.encode(CancelPayload { transfer_id: transfer_id.clone() })
+        let raw = raw_http_request(urls.view_of(), "cancel", .Post, .Some(body), 4000u64)?
+        let bv = std.bytes.of_str(raw)
+        let c = std.json.Cursor.new(bv.view_of())
+        if !((c.kind() ?? .Null) is .Object) {
+            fail BridgeError { message: "Unexpected cancel response: expected JSON object" }
+        }
+        CancelDownloadResponse {
+            success: cursor_bool_or(c, "success", false)
+            transfer_id: cursor_str_or(c, "transfer_id", transfer_id)
+            message: cursor_str_or(c, "message", "")
+        }
+    }
+}

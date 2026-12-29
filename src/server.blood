@@ -1,0 +1,560 @@
+/// Model Context Protocol (MCP) server exposing all 8 Nicotine+ tools over
+/// `stdio`, stateless `streamable-http`, and legacy `sse` transports.
+namespace nicotine_mcp
+
+priv const SERVER_NAME: str = "nicotine-plus-mcp"
+priv const SERVER_INSTRUCTIONS: str = "Soulseek P2P music search and download server powered by Nicotine+. Credentials and shares are managed inside the desktop Nicotine+ application."
+
+priv struct ToolSpec {
+    name: str
+    title: str
+    description: str
+    schema_json: str
+    read_only: bool
+    destructive: bool
+    idempotent: bool
+    open_world: bool
+}
+
+priv fn make_tool(move spec: ToolSpec) -> mcp.Tool fails { mcp.Error } {
+    let schema = mcp.Schema.parse(spec.schema_json)?
+    let annotations = mcp.Tool.Annotations {
+        title: .Some(spec.title.clone())
+        read_only_hint: .Some(spec.read_only)
+        destructive_hint: .Some(spec.destructive)
+        idempotent_hint: .Some(spec.idempotent)
+        open_world_hint: .Some(spec.open_world)
+    }
+    mcp.Tool.new(move spec.name, move spec.description, move schema)
+        .with_title(move spec.title)
+        .with_annotations(move annotations)
+}
+
+/// Builds the validated MCP catalog containing all 8 tools and their annotations.
+pub fn build_catalog() -> mcp.Catalog fails { mcp.Error } {
+    let tools: Vec<mcp.Tool> = [
+        make_tool(ToolSpec {
+            name: "search_tracks"
+            title: "Search Soulseek Tracks"
+            description: "Search the Soulseek P2P network via Nicotine+ for tracks or albums. Results are automatically scored and ranked by audio quality/bitrate, lowest queue, and peer upload speed."
+            schema_json: """
+            {"type":"object","properties":{"query":{"type":"string"},"min_bitrate_kbps":{"type":["integer","null"],"default":320},"preferred_format":{"type":["string","null"],"default":"mp3"},"max_queue":{"type":["integer","null"],"default":null},"require_free_slot":{"type":"boolean","default":false},"timeout_seconds":{"type":"number","default":6.0},"max_results":{"type":"integer","default":25}},"required":["query"]}
+            """
+            read_only: true
+            destructive: false
+            idempotent: true
+            open_world: true
+        })?
+        make_tool(ToolSpec {
+            name: "auto_find_and_download"
+            title: "Auto Find and Download Tracks"
+            description: "Automatically find and download a bulk list of songs or albums. For each query in the list, performs a search, ranks results by bitrate quality, lowest queue (preferring free slots), and highest speed, selects the best match, and enqueues it for download."
+            schema_json: """
+            {"type":"object","properties":{"queries":{"type":"array","items":{"type":"string"}},"min_bitrate_kbps":{"type":["integer","null"],"default":320},"preferred_format":{"type":["string","null"],"default":"mp3"},"auto_queue":{"type":"boolean","default":true},"timeout_per_search":{"type":"number","default":6.0}},"required":["queries"]}
+            """
+            read_only: false
+            destructive: false
+            idempotent: false
+            open_world: true
+        })?
+        make_tool(ToolSpec {
+            name: "queue_download"
+            title: "Queue File Download"
+            description: "Enqueue a specific file for download using its username and virtual path from search results."
+            schema_json: """
+            {"type":"object","properties":{"user":{"type":"string"},"virtual_path":{"type":"string"},"size_bytes":{"type":"integer","default":0}},"required":["user","virtual_path"]}
+            """
+            read_only: false
+            destructive: false
+            idempotent: true
+            open_world: true
+        })?
+        make_tool(ToolSpec {
+            name: "get_downloads_status"
+            title: "Get Downloads Status"
+            description: "Get the status of all active, queued, downloading, and finished transfers."
+            schema_json: r#"{"type":"object","properties":{}}"#
+            read_only: true
+            destructive: false
+            idempotent: true
+            open_world: false
+        })?
+        make_tool(ToolSpec {
+            name: "clear_finished_downloads"
+            title: "Clear Finished Downloads"
+            description: "Clear finished/completed downloads from the transfer queue."
+            schema_json: r#"{"type":"object","properties":{}}"#
+            read_only: false
+            destructive: false
+            idempotent: true
+            open_world: false
+        })?
+        make_tool(ToolSpec {
+            name: "cancel_download"
+            title: "Cancel Download"
+            description: "Cancel (stop and remove) a queued or active download by its transfer_id from get_downloads_status. Already-downloaded files are not deleted."
+            schema_json: """
+            {"type":"object","properties":{"transfer_id":{"type":"string"}},"required":["transfer_id"]}
+            """
+            read_only: false
+            destructive: true
+            idempotent: true
+            open_world: false
+        })?
+        make_tool(ToolSpec {
+            name: "get_connection_status"
+            title: "Get Connection Status"
+            description: "Get the Soulseek connection status, logged-in username, server address, download directory, and bridge plugin health diagnostics."
+            schema_json: r#"{"type":"object","properties":{}}"#
+            read_only: true
+            destructive: false
+            idempotent: true
+            open_world: false
+        })?
+        make_tool(ToolSpec {
+            name: "install_bridge_plugin"
+            title: "Install Bridge Plugin"
+            description: "Install the Nicotine+ MCP Bridge plugin into your desktop Nicotine+ application. Automatically detects your OS (Windows, WSL, macOS, Linux) and copies the plugin to the correct plugins directory. After running this tool, enable the plugin inside Nicotine+ via Settings -> Plugins -> 'Nicotine+ MCP Bridge' -> tick the checkbox -> Apply."
+            schema_json: r#"{"type":"object","properties":{}}"#
+            read_only: false
+            destructive: false
+            idempotent: true
+            open_world: false
+        })?
+    ]
+    mcp.Catalog.new(mcp.Catalog.Spec { tools })?
+}
+
+/// Builds a fresh MCP server session configured with `SERVER_NAME`, `VERSION`, and `SERVER_INSTRUCTIONS`.
+pub fn build_session() -> mcp.Session fails { mcp.Error } {
+    let cfg = mcp.Session.Config {
+        server: mcp.Implementation { name: SERVER_NAME, version: VERSION }
+        instructions: .Some(SERVER_INSTRUCTIONS)
+    }
+    mcp.Session.new(move cfg, build_catalog()?)?
+}
+
+/// Reads an optional `i64` argument while distinguishing omitted keys (`default_val`)
+/// from explicit JSON `null` (`.None`).
+priv fn arg_opt_i64(c: std.json.Cursor, key: str, default_val: Option<i64>) -> Option<i64> {
+    let .Some(v) = (c.get_field(key) ?? .None) else { return default_val }
+    match v.kind() ?? .Null {
+        .Null => .None
+        .Number => (try v.as_i64()).ok()
+        _ => default_val
+    }
+}
+
+/// Reads an optional `str` argument while distinguishing omitted keys (`default_val`)
+/// from explicit JSON `null` (`.None`).
+priv fn arg_opt_str(c: std.json.Cursor, key: str, default_val: Option<str>) -> Option<str> {
+    let .Some(v) = (c.get_field(key) ?? .None) else { return default_val.clone() }
+    match v.kind() ?? .Null {
+        .Null => .None
+        .Str => (try v.as_str()).ok()
+        _ => default_val.clone()
+    }
+}
+
+priv fn arg_bool(c: std.json.Cursor, key: str, default_val: bool) -> bool {
+    let .Some(v) = (c.opt_field(key) ?? .None) else { return default_val }
+    if (v.kind() ?? .Null) is .Bool {
+        v.as_bool() ?? default_val
+    } else {
+        default_val
+    }
+}
+
+priv fn arg_f64(c: std.json.Cursor, key: str, default_val: f64) -> f64 {
+    let .Some(v) = (c.opt_field(key) ?? .None) else { return default_val }
+    if (v.kind() ?? .Null) is .Number {
+        v.as_f64() ?? default_val
+    } else {
+        default_val
+    }
+}
+
+priv fn arg_i64(c: std.json.Cursor, key: str, default_val: i64) -> i64 {
+    let .Some(v) = (c.opt_field(key) ?? .None) else { return default_val }
+    if (v.kind() ?? .Null) is .Number {
+        v.as_i64() ?? default_val
+    } else {
+        default_val
+    }
+}
+
+priv fn arg_str_list(c: std.json.Cursor, key: str) -> Option<Vec<str>> {
+    let .Some(arr) = (c.opt_field(key) ?? .None) else { return .None }
+    if !((arr.kind() ?? .Null) is .Array) { return .None }
+    let out: Vec<str> = []
+    let iter = arr
+    while (iter.next_elem() ?? .None) is .Some(elem) {
+        if (elem.kind() ?? .Null) is .Str {
+            if (try elem.as_str()) is .Ok(s) {
+                out.push(move s)
+            }
+        }
+    }
+    .Some(out)
+}
+
+priv fn structured_or_text<T: std.Json>(val: T) -> mcp.Tool.Result {
+    mcp.Tool.Result.structured(val) catch {
+        mcp.Error { .. } => mcp.Tool.Result.text(std.json.encode(val))
+    }
+}
+
+priv fn handle_search_tracks(mut engine: NicotineEngine, c: std.json.Cursor) -> mcp.Tool.Result needs { SoulseekClient, std.sys.Clock, std.sys.Random } {
+    let .Some(query) = arg_opt_str(c, "query", .None) else {
+        return mcp.Tool.Result.error("Missing required string argument 'query'")
+    }
+    let filter_opts = SearchFilter {
+        min_bitrate: arg_opt_i64(c, "min_bitrate_kbps", .Some(320))
+        preferred_format: arg_opt_str(c, "preferred_format", .Some("mp3"))
+        max_queue: arg_opt_i64(c, "max_queue", .None)
+        require_free_slot: arg_bool(c, "require_free_slot", false)
+    }
+    let timeout = arg_f64(c, "timeout_seconds", 6.0)
+    let max_res_i = arg_i64(c, "max_results", 25)
+    let max_res: u64 = if max_res_i > 0 { max_res_i.to_u64() } else { 25u64 }
+    let ranked = engine.search_and_rank(query, filter_opts, timeout, max_res) catch {
+        BridgeError { message } => return mcp.Tool.Result.error(message)
+    }
+    mcp.Tool.Result.text(std.json.encode(ranked))
+}
+
+priv fn handle_auto_find_and_download(mut engine: NicotineEngine, c: std.json.Cursor) -> mcp.Tool.Result needs { SoulseekClient, std.sys.Clock, std.sys.Random } {
+    let .Some(queries) = arg_str_list(c, "queries") else {
+        return mcp.Tool.Result.error("Missing required array argument 'queries'")
+    }
+    let min_br = arg_opt_i64(c, "min_bitrate_kbps", .Some(320))
+    let pref_fmt = arg_opt_str(c, "preferred_format", .Some("mp3"))
+    let auto_queue = arg_bool(c, "auto_queue", true)
+    let timeout = arg_f64(c, "timeout_per_search", 6.0)
+    let selections = engine.auto_find_and_download(queries.view_of(), min_br, pref_fmt, auto_queue, timeout)
+    mcp.Tool.Result.text(std.json.encode(selections))
+}
+
+priv fn handle_queue_download(engine: NicotineEngine, c: std.json.Cursor) -> mcp.Tool.Result needs { SoulseekClient } {
+    let .Some(user) = arg_opt_str(c, "user", .None) else {
+        return mcp.Tool.Result.error("Missing required string argument 'user'")
+    }
+    let .Some(vpath) = arg_opt_str(c, "virtual_path", .None) else {
+        return mcp.Tool.Result.error("Missing required string argument 'virtual_path'")
+    }
+    let size_bytes = arg_i64(c, "size_bytes", 0)
+    let transfer_id = engine.enqueue_download(user, vpath, size_bytes) catch {
+        BridgeError { message } => return mcp.Tool.Result.error(message)
+    }
+    structured_or_text(QueueDownloadResponse {
+        success: true
+        transfer_id
+        message: "Enqueued download for '$vpath' from user '$user'"
+    })
+}
+
+priv fn handle_get_downloads_status(engine: NicotineEngine) -> mcp.Tool.Result needs { SoulseekClient } {
+    let items = engine.get_downloads_status() catch {
+        BridgeError { message } => return mcp.Tool.Result.error(message)
+    }
+    mcp.Tool.Result.text(std.json.encode(items))
+}
+
+priv fn handle_clear_finished_downloads(engine: NicotineEngine) -> mcp.Tool.Result needs { SoulseekClient } {
+    let cleared = engine.clear_downloads() catch {
+        BridgeError { message } => return mcp.Tool.Result.error(message)
+    }
+    structured_or_text(ClearDownloadsResponse { success: true, cleared_count: cleared })
+}
+
+priv fn handle_cancel_download(engine: NicotineEngine, c: std.json.Cursor) -> mcp.Tool.Result needs { SoulseekClient } {
+    let .Some(tid) = arg_opt_str(c, "transfer_id", .None) else {
+        return mcp.Tool.Result.error("Missing required string argument 'transfer_id'")
+    }
+    let res = engine.cancel_download(tid) catch {
+        BridgeError { message } => return mcp.Tool.Result.error(message)
+    }
+    structured_or_text(res)
+}
+
+priv fn handle_get_connection_status(engine: NicotineEngine) -> mcp.Tool.Result needs { SoulseekClient, std.sys.Env, std.sys.Fs, http.Client } {
+    let status = engine.get_connection_status() catch {
+        BridgeError { message } => return mcp.Tool.Result.error(message)
+    }
+    if status.connected {
+        return structured_or_text(status)
+    }
+    let diag = diagnose_bridge()
+    let rec = diag.recommendation.clone()
+    structured_or_text(ConnectionStatusWithDiagnostics {
+        connected: status.connected
+        username: status.username
+        server_address: status.server_address
+        download_folder: status.download_folder
+        active_downloads_count: status.active_downloads_count
+        queued_downloads_count: status.queued_downloads_count
+        bridge_diagnostics: diag
+        actionable_feedback: rec
+    })
+}
+
+priv fn handle_install_bridge_plugin() -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let installed = install_plugin() catch {
+        PluginError { message } => {
+            return structured_or_text(InstallPluginResponse {
+                success: false
+                error: .Some(message)
+            })
+        }
+    }
+    let steps: Vec<str> = [
+        "1. Open Nicotine+ on your desktop"
+        "2. Go to Settings (⚙) -> Plugins"
+        "3. Find 'Nicotine+ MCP Bridge' and tick the checkbox ✅"
+        "4. Click Apply"
+        "The bridge starts on port 8088 — your MCP client connects automatically."
+    ]
+    structured_or_text(InstallPluginResponse {
+        success: true
+        installed_path: .Some(installed)
+        next_steps: .Some(steps)
+    })
+}
+
+/// Executes one MCP `tools/call` request against `engine`.
+pub fn dispatch_tool_call(
+    mut engine: NicotineEngine,
+    call: mcp.Tool.Call,
+) -> mcp.Tool.Result needs { SoulseekClient, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.Client } {
+    let bv = std.bytes.of_str(call.arguments_raw)
+    let c = std.json.Cursor.new(bv.view_of())
+    match call.name {
+        "search_tracks" => handle_search_tracks(mut engine, c)
+        "auto_find_and_download" => handle_auto_find_and_download(mut engine, c)
+        "queue_download" => handle_queue_download(engine, c)
+        "get_downloads_status" => handle_get_downloads_status(engine)
+        "clear_finished_downloads" => handle_clear_finished_downloads(engine)
+        "cancel_download" => handle_cancel_download(engine, c)
+        "get_connection_status" => handle_get_connection_status(engine)
+        "install_bridge_plugin" => handle_install_bridge_plugin()
+        _ => mcp.Tool.Result.error("Unknown tool: ${call.name}")
+    }
+}
+
+/// Runs the MCP server over newline-delimited JSON-RPC on stdin/stdout.
+pub fn run_stdio(mut engine: NicotineEngine) -> u8 needs { SoulseekClient, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.Client } {
+    let session = build_session() catch {
+        mcp.Error { message, .. } => {
+            std.sys.Stdio.eprintln("nicotine-mcp: $message")
+            return 1u8
+        }
+    }
+    let runner = mcp.stdio.Runner.new()
+    loop {
+        let next = runner.next(mut session) catch {
+            mcp.stdio.Error { message, .. } => {
+                std.sys.Stdio.eprintln("nicotine-mcp: $message")
+                return 1u8
+            }
+        }
+        let .Some(event) = move next else { break }
+        if move event is .CallTool(call) {
+            let call_id = call.id
+            let out = dispatch_tool_call(mut engine, call)
+            let _ = session.reply_tool(call_id, move out)
+        }
+    }
+    0u8
+}
+
+/// Parses an IPv4 bind address string (`"127.0.0.1"`, `"localhost"`, `"0.0.0.0"`, or dotted quad).
+pub fn parse_bind_addr(host: str) -> u32 {
+    let h = std.text.ascii_lower_str(host.trim())
+    if h.is_empty() || h == "127.0.0.1" || h == "localhost" {
+        return http.LOOPBACK
+    }
+    if h == "0.0.0.0" {
+        return http.ANY_ADDR
+    }
+    if http.parse_ip(h) is .Some(.V4 { addr }) {
+        return addr
+    }
+    http.LOOPBACK
+}
+
+/// Feeds one raw JSON-RPC message into a fresh or shared `mcp.Session` and returns
+/// the drained outbound JSON-RPC frame strings.
+priv fn process_jsonrpc_message(
+    mut session: mcp.Session,
+    mut engine: NicotineEngine,
+    body: [u8],
+) -> Vec<str> needs { SoulseekClient, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.Client } {
+    if session.feed(body) is .Some(.CallTool(call)) {
+        let call_id = call.id
+        let out = dispatch_tool_call(mut engine, call)
+        let _ = session.reply_tool(call_id, move out)
+    }
+    let frames = session.take_outbound()
+    let texts: Vec<str> = []
+    for frame in move frames {
+        texts.push(frame.bytes.into_str_lossy())
+    }
+    texts
+}
+
+priv fn format_outbound_body(frames: [str]) -> str {
+    if frames.is_empty() { return "" }
+    if frames.len() == 1 { return frames[0].clone() }
+    let owned: Vec<str> = []
+    for f in frames { owned.push(f.clone()) }
+    "[${std.text.join(owned, ",")}]"
+}
+
+priv struct HttpMcpState {
+    pub session: mcp.Session
+    pub engine: NicotineEngine
+}
+
+priv layer StreamableHttpMcpApp(state: std.sync.Shared<std.sync.Mutex<HttpMcpState>>): http.App needs { SoulseekClient, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.Client } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Post, "/mcp", 1u32)?
+        b.add(.Post, "/", 2u32)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if req.route_id() == http.NO_ROUTE {
+            return http.Response.empty(404u16)
+        }
+        let body = req.body_bytes()
+        let out_frames = std.sync.Shared.with_mutex(state, { (mut st) -> Vec<str> =>
+            process_jsonrpc_message(mut st.session, mut st.engine, body)
+        })
+        if out_frames.is_empty() {
+            return http.Response.empty(202u16)
+        }
+        let json_body = format_outbound_body(out_frames.view_of())
+        http.Response.text(200u16, move json_body)
+            .with_content_type("application/json")
+    }
+}
+
+/// Runs the stateless Streamable HTTP MCP transport (`POST /mcp` and `POST /`).
+pub fn run_streamable_http(
+    move engine: NicotineEngine,
+    host: str,
+    port: u16,
+) -> u8 needs { SoulseekClient, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.Client, std.sys.Net, std.sys.Poll } {
+    let session = build_session() catch {
+        mcp.Error { message, .. } => {
+            std.sys.Stdio.eprintln("nicotine-mcp: $message")
+            return 1u8
+        }
+    }
+    let state = std.sync.Shared.new_mutex(HttpMcpState { session, engine })
+    defer std.sync.Shared.release_mutex(move state)
+
+    let opts = http.ServeOptions { addr: parse_bind_addr(host) }
+    std.sys.Stdio.eprintln("nicotine-mcp streamable-http listening on http://$host:$port/mcp")
+    provide { StreamableHttpMcpApp(state) } {
+        http.serve_with(port, opts, { _ => http.TickAction.Continue }) catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("nicotine-mcp: $path: ${kind.message()}")
+                return 1u8
+            }
+            _ => {
+                std.sys.Stdio.eprintln("nicotine-mcp: route conflict configuring HTTP MCP server")
+                return 1u8
+            }
+        }
+    }
+    0u8
+}
+
+priv fn parse_session_id_query(query: [u8]) -> str {
+    let q = std.text.from_utf8_slice(query) ?? ""
+    for part in q.split("&") {
+        if part.starts_with("session_id=") {
+            let sid = part[11..part.len()].trim()
+            if !sid.is_empty() { return sid.clone() }
+        }
+    }
+    "default"
+}
+
+priv layer SseMcpExchange(state: std.sync.Shared<std.sync.Mutex<HttpMcpState>>): http.Exchange needs { http.SseHub, SoulseekClient, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.Client } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add_stream(.Get, "/sse", 1u32)?
+        b.add(.Post, "/messages", 2u32)?
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if req.route_id() == 1u32 {
+            let sid = "${meta.conn_id.slot}-${meta.conn_id.gen}"
+            let topic = "sse:$sid"
+            let _ = http.SseHub.subscribe(meta.conn_id, topic)
+            let _ = http.SseHub.push_to(
+                meta.conn_id,
+                http.SseFrame { event: "endpoint", id: "", data: "/messages?session_id=$sid" },
+            )
+            return .Sse { head: http.ResponseHead.sse() }
+        }
+        if req.route_id() == 2u32 {
+            let sid = parse_session_id_query(req.query())
+            let body = req.body_bytes()
+            // Drain outbound frames while holding the mutex, then publish outside the lock.
+            let out_frames = std.sync.Shared.with_mutex(state, { (mut st) -> Vec<str> =>
+                process_jsonrpc_message(mut st.session, mut st.engine, body)
+            })
+            let topic = "sse:$sid"
+            for frame_text in move out_frames {
+                let _ = http.SseHub.publish(
+                    topic,
+                    http.SseFrame { event: "message", id: "", data: move frame_text },
+                )
+            }
+            return .Reply(http.Response.empty(202u16))
+        }
+        .Reply(http.Response.empty(404u16))
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        http.SseHub.unsubscribe_all(meta.conn_id)
+    }
+}
+
+/// Runs the legacy SSE MCP transport (`GET /sse` + `POST /messages`).
+pub fn run_sse(
+    move engine: NicotineEngine,
+    host: str,
+    port: u16,
+) -> u8 needs { SoulseekClient, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.Client, http.SseHub, std.sys.Net, std.sys.Poll } {
+    let session = build_session() catch {
+        mcp.Error { message, .. } => {
+            std.sys.Stdio.eprintln("nicotine-mcp: $message")
+            return 1u8
+        }
+    }
+    let state = std.sync.Shared.new_mutex(HttpMcpState { session, engine })
+    defer std.sync.Shared.release_mutex(move state)
+
+    let opts = http.ServeOptions { addr: parse_bind_addr(host) }
+    std.sys.Stdio.eprintln("nicotine-mcp sse listening on http://$host:$port/sse")
+    provide {
+        http.Ticker.None
+        http.WorkerLane.None
+        http.PipeLane.None
+        SseMcpExchange(state)
+    } {
+        http.serve_exchange(port, opts) catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("nicotine-mcp: $path: ${kind.message()}")
+                return 1u8
+            }
+            _ => {
+                std.sys.Stdio.eprintln("nicotine-mcp: route conflict configuring SSE MCP server")
+                return 1u8
+            }
+        }
+    }
+    0u8
+}

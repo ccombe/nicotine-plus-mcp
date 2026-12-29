@@ -10,23 +10,23 @@ repos:
 
   - repo: local
     hooks:
-      - id: ruff-check
-        name: ruff check
-        entry: uv run ruff check --fix
-        language: system
-        types: [python]
-        files: ^(src/nicotine_mcp|src/nicotine_plugin|tests)/
-
-      - id: ruff-format
-        name: ruff format
-        entry: uv run ruff format
-        language: system
-        types: [python]
-        files: ^(src/nicotine_mcp|src/nicotine_plugin|tests)/
-
-      - id: ty-check
-        name: ty check
-        entry: uv run ty check src/nicotine_mcp src/nicotine_plugin tests
+      - id: blood-check
+        name: blood check
+        entry: blood check
         language: system
         pass_filenames: false
-        files: ^(src/nicotine_mcp|src/nicotine_plugin|tests)/
+        files: ^(src/|package\.blood$)
+
+      - id: blood-test
+        name: blood test
+        entry: blood test
+        language: system
+        pass_filenames: false
+        files: ^(src/|package\.blood|plugin/|lexicon\.toml$)
+
+      - id: plugin-py-compile
+        name: plugin syntax check
+        entry: python3 -m py_compile plugin/nicotine_mcp_bridge/__init__.py
+        language: system
+        pass_filenames: false
+        files: ^plugin/

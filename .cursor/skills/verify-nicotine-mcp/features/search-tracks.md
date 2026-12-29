@@ -8,14 +8,14 @@ Candidates: best quality first, own shares and offline/private peers removed.
 - `search-rank` orders results by the ranking heuristic (quality, slots, speed).
 - `search-filter` drops candidates failing bitrate/format/queue filters.
 - `search-cache` serves repeat queries from cache without a second bridge hit.
-- `tools-listed` exposes all seven tools on the MCP surface.
+- `tools-listed` exposes all eight tools on the MCP surface.
 
 ## How to get to it (user POV)
 
 - An MCP client calls `search_tracks` with `query`, optionally
   `min_bitrate_kbps`, `preferred_format`, `max_queue`, `require_free_slot`,
   `timeout_seconds`, `max_results`.
-- Any client lists available tools (`tools/list`) and must see all seven.
+- Any client lists available tools (`tools/list`) and must see all eight.
 
 ## Driving it with mcp_stdio.py
 
@@ -26,10 +26,11 @@ Preconditions:
   (128 kbps, queued) for any search.
 
 - **Tool surface.** Run
-  `uv run python .cursor/skills/verify-nicotine-mcp/scripts/mcp_stdio.py list-tools > "$SCRATCH/artifacts/search-tracks/tools.jsonl"`.
-  Parsed response lists eight tools including `search_tracks`,
+  `python3 .cursor/skills/verify-nicotine-mcp/scripts/mcp_stdio.py list-tools > "$SCRATCH/artifacts/search-tracks/tools.jsonl"`.
+  Parsed response lists eight tools: `search_tracks`,
   `auto_find_and_download`, `queue_download`, `get_downloads_status`,
-  `clear_finished_downloads`, `get_connection_status`, `set_credentials`.
+  `clear_finished_downloads`, `cancel_download`, `get_connection_status`,
+  and `install_bridge_plugin`.
 
 - **Ranking.** Run
   `'call:search_tracks:{"query":"Nightcall","min_bitrate_kbps":128}'`

@@ -1,0 +1,272 @@
+/// CLI entrypoint for `nicotine-mcp` server and management subcommands.
+namespace nicotine_mcp
+
+/// Parsed CLI command and transport options.
+@derive(Eq, Show)
+pub enum CliAction {
+    InstallPlugin
+    Doctor
+    Snippet { client: str }
+    Serve { transport: str, host: str, port: u16 }
+    Help
+    ShowVersion
+    UsageError { message: str }
+}
+
+/// Prints the MCP client configuration JSON snippet for `claude` or `cursor`.
+pub fn format_snippet(client: str) -> str {
+    let low = std.text.ascii_lower_str(client)
+    let args_json = if low == "cursor" || low == "cursor-ide" {
+        "[\"--transport\", \"stdio\"]"
+    } else {
+        "[]"
+    }
+    """
+{
+  "mcpServers": {
+    "nicotine-plus": {
+      "command": "nicotine-mcp",
+      "args": $args_json
+    }
+  }
+}
+"""
+}
+
+/// Formats the human-readable health report for `nicotine-mcp doctor`.
+pub fn format_doctor_report(diag: BridgeDiagnostics) -> str {
+    let resp_mark = if diag.bridge_responding { "✅ YES" } else { "❌ NO" }
+    let inst_mark = if diag.plugin_installed { "✅ YES" } else { "❌ NO" }
+    let enab_mark = if diag.plugin_enabled { "✅ YES" } else { "⚠️ NO / Not Active" }
+    let body = """
+🩺 Nicotine+ MCP Bridge Diagnostics:
+   • Bridge Responding: $resp_mark
+   • Plugin Installed:   $inst_mark (${diag.plugins_dir})
+   • Plugin in Config:   $enab_mark (${diag.config_path})
+
+📢 Recommendation:
+   ${diag.recommendation}
+"""
+    "$body\n"
+}
+
+priv fn usage_text() -> str {
+    """
+usage: nicotine-mcp [COMMAND] [OPTIONS]
+
+Nicotine+ Soulseek Model Context Protocol (MCP) Server.
+
+Commands:
+  install-plugin          Install & auto-enable Nicotine+ bridge plugin
+  doctor                  Check bridge connection and plugin health
+  snippet [-c CLIENT]     Print MCP client configuration JSON (claude, cursor)
+
+Options:
+  -t, --transport MODE    stdio, sse, or streamable-http (default: stdio)
+  -H, --host HOST         Host interface for sse / streamable-http (default: 127.0.0.1)
+  -p, --port PORT         Port number for sse / streamable-http (default: 8000)
+  -V, --version           Print version and exit
+  -h, --help              Show this help and exit
+"""
+}
+
+priv fn is_valid_transport(t: str) -> bool {
+    t == "stdio" || t == "sse" || t == "streamable-http"
+}
+
+/// Parses command-line arguments using environment defaults (`NICOTINE_MCP_*`).
+pub fn parse_cli_args(
+    args: [str],
+    default_transport: str = "stdio",
+    default_host: str = "127.0.0.1",
+    default_port: u16 = 8000u16,
+) -> CliAction {
+    let transport = default_transport.clone()
+    let host = default_host.clone()
+    let port = default_port
+    let command: Option<str> = .None
+    let client = "claude"
+
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i]
+        match arg {
+            "-h" | "--help" => return .Help
+            "-V" | "--version" => return .ShowVersion
+            "install-plugin" | "doctor" | "snippet" if command is .None => {
+                command = .Some(arg.clone())
+            }
+            "-c" | "--client" => {
+                if i + 1 >= args.len() {
+                    return .UsageError { message: "Missing value for $arg" }
+                }
+                i += 1
+                let val = std.text.ascii_lower_str(args[i])
+                if val != "claude" && val != "cursor" {
+                    return .UsageError { message: "Invalid client '$val' (expected claude or cursor)" }
+                }
+                client = val
+            }
+            "-t" | "--transport" => {
+                if i + 1 >= args.len() {
+                    return .UsageError { message: "Missing value for $arg" }
+                }
+                i += 1
+                transport = args[i].clone()
+            }
+            "-H" | "--host" => {
+                if i + 1 >= args.len() {
+                    return .UsageError { message: "Missing value for $arg" }
+                }
+                i += 1
+                host = args[i].clone()
+            }
+            "-p" | "--port" => {
+                if i + 1 >= args.len() {
+                    return .UsageError { message: "Missing value for $arg" }
+                }
+                i += 1
+                let parsed = std.num.parse_u16(args[i]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => {
+                        return .UsageError { message: "Invalid port '${args[i]}'" }
+                    }
+                }
+                port = parsed
+            }
+            _ => return .UsageError { message: "Unknown argument '$arg'" }
+        }
+        i += 1
+    }
+
+    match command {
+        .Some("install-plugin") => .InstallPlugin
+        .Some("doctor") => .Doctor
+        .Some("snippet") => .Snippet { client }
+        _ => {
+            if !is_valid_transport(transport) {
+                return .UsageError { message: "Invalid transport '$transport' (expected stdio, sse, or streamable-http)" }
+            }
+            .Serve { transport, host, port }
+        }
+    }
+}
+
+/// Validates and normalizes `NICOTINE_BACKEND` (`"bridge"` or `"mock"`).
+pub fn resolve_backend(raw: Option<str>) -> Result<str, str> {
+    let backend = match raw {
+        .Some(b) if !b.trim().is_empty() => std.text.ascii_lower_str(b.trim())
+        _ => "bridge"
+    }
+    if backend == "bridge" || backend == "mock" {
+        return .Ok(backend)
+    }
+    .Err("Unknown NICOTINE_BACKEND '$backend'. Supported backends: ['bridge', 'mock']")
+}
+
+priv fn run_serve(
+    move engine: NicotineEngine,
+    transport: str,
+    host: str,
+    port: u16,
+) -> u8 needs { SoulseekClient, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.Client, http.SseHub, std.sys.Net, std.sys.Poll } {
+    match transport {
+        "stdio" => run_stdio(mut engine)
+        "streamable-http" => run_streamable_http(move engine, host, port)
+        _ => run_sse(move engine, host, port)
+    }
+}
+
+priv fn run_with_action(action: CliAction) -> u8 needs { SoulseekClient, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.Client, http.SseHub, std.sys.Net, std.sys.Poll } {
+    match action {
+        .Help => {
+            let _ = write_stdout_quiet(usage_text())
+            0u8
+        }
+        .ShowVersion => {
+            let _ = write_stdout_quiet("nicotine-mcp $VERSION\n")
+            0u8
+        }
+        .UsageError { message } => {
+            std.sys.Stdio.eprintln("nicotine-mcp: $message")
+            2u8
+        }
+        .InstallPlugin => {
+            let _ = install_plugin() catch {
+                PluginError { message } => {
+                    std.sys.Stdio.eprintln("nicotine-mcp: $message")
+                    return 1u8
+                }
+            }
+            0u8
+        }
+        .Doctor => {
+            let diag = diagnose_bridge()
+            let _ = write_stdout_quiet(format_doctor_report(diag))
+            0u8
+        }
+        .Snippet { client } => {
+            let _ = write_stdout_quiet(format_snippet(client))
+            0u8
+        }
+        .Serve { transport, host, port } => {
+            let lexicon = load_lexicon()
+            let engine = NicotineEngine.new(move lexicon) catch {
+                _ => {
+                    std.sys.Stdio.eprintln("nicotine-mcp: failed to initialize search cache")
+                    return 1u8
+                }
+            }
+            run_serve(move engine, transport, host, port)
+        }
+    }
+}
+
+/// Process entrypoint wiring host capabilities and the selected `SoulseekClient` layer.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let def_transport = std.sys.Env.var("NICOTINE_MCP_TRANSPORT") ?? "stdio"
+        let def_host = std.sys.Env.var("NICOTINE_MCP_HOST") ?? "127.0.0.1"
+        let def_port: u16 = match std.sys.Env.var("NICOTINE_MCP_PORT") {
+            .Some(p) => std.num.parse_u16(p) ?? 8000u16
+            .None => 8000u16
+        }
+        let action = parse_cli_args(args.view_of(), def_transport, def_host, def_port)
+        let backend = match resolve_backend(std.sys.Env.var("NICOTINE_BACKEND")) {
+            .Ok(b) => b
+            .Err(msg) => {
+                std.sys.Stdio.eprintln("nicotine-mcp: $msg")
+                return 1u8
+            }
+        }
+        // Enable cleartext HTTP and private/loopback IPs for local Nicotine+ IPC.
+        let fetch_cfg = http.ClientFetchConfig {
+            allow_http: true
+            allow_private_ips: true
+        }
+        try {
+            provide {
+                http.DnsLookup
+                http.ClientFetch(fetch_cfg)
+                http.SseHub.Memory(http.SseHubConfig {})
+            } {
+                if backend == "mock" {
+                    let mock_backend = MockBackend.new(MockState {})
+                    defer mock_backend.release()
+                    provide { MockSoulseek(mock_backend) } {
+                        run_with_action(action)
+                    }
+                } else {
+                    provide { DesktopBridge(.None) } {
+                        run_with_action(action)
+                    }
+                }
+            }
+        } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("nicotine-mcp: $path: ${kind.message()}")
+                1u8
+            }
+        }
+    }
+}

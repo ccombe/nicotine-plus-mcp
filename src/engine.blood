@@ -1,0 +1,258 @@
+/// Nicotine+ core domain orchestrator (Hexagonal Architecture).
+/// Coordinates rate limiting, TTL search caching, tracklist parsing, candidate
+/// ranking, and batch downloads via the `SoulseekClient` service port.
+namespace nicotine_mcp
+
+/// Orchestrator holding rate-limiter, search-result TTL cache, lexicon, and
+/// memoized local username (so self-shares are excluded from search results).
+pub struct NicotineEngine {
+    pub rate_limiter: SoulseekRateLimiter
+    pub search_cache: SearchResultCache
+    pub lexicon: SearchLexicon
+    priv exclude_user: Option<str> = .None
+    priv exclude_user_resolved: bool = false
+}
+
+/// Creates a `NicotineEngine` with standard Soulseek defaults.
+pub fn NicotineEngine.new(move lexicon: SearchLexicon = default_lexicon()) -> NicotineEngine fails { cache.Error } {
+    NicotineEngine.with_components(SoulseekRateLimiter.new(), SearchResultCache.new()?, move lexicon)
+}
+
+/// Creates a `NicotineEngine` with caller-supplied rate limiter and cache.
+pub fn NicotineEngine.with_components(
+    move rate_limiter: SoulseekRateLimiter,
+    move search_cache: SearchResultCache,
+    move lexicon: SearchLexicon,
+) -> NicotineEngine {
+    NicotineEngine {
+        rate_limiter
+        search_cache
+        lexicon
+    }
+}
+
+/// Returns current connection information from the active `SoulseekClient` backend.
+pub fn NicotineEngine.get_connection_status(_e: NicotineEngine) -> ConnectionStatus needs { SoulseekClient } fails { BridgeError } {
+    SoulseekClient.get_connection_status()?
+}
+
+/// Enqueues a single file transfer into the backend client queue.
+pub fn NicotineEngine.enqueue_download(_e: NicotineEngine, user: str, virtual_path: str, size_bytes: i64 = 0) -> str needs { SoulseekClient } fails { BridgeError } {
+    SoulseekClient.enqueue_download(user, virtual_path, size_bytes)?
+}
+
+/// Returns status of all active, queued, finished, and failed transfers.
+pub fn NicotineEngine.get_downloads_status(_e: NicotineEngine) -> Vec<DownloadStatusItem> needs { SoulseekClient } fails { BridgeError } {
+    SoulseekClient.get_downloads_status()?
+}
+
+/// Clears completed transfers and returns the count cleared.
+pub fn NicotineEngine.clear_downloads(_e: NicotineEngine) -> i64 needs { SoulseekClient } fails { BridgeError } {
+    SoulseekClient.clear_downloads()?
+}
+
+/// Stops and removes one queued or active transfer.
+pub fn NicotineEngine.cancel_download(_e: NicotineEngine, transfer_id: str) -> CancelDownloadResponse needs { SoulseekClient } fails { BridgeError } {
+    SoulseekClient.cancel_download(transfer_id)?
+}
+
+/// Resolves and memoizes the local client username once; failures are never memoized.
+priv fn resolve_exclude_user(mut e: NicotineEngine) -> Option<str> needs { SoulseekClient } {
+    if e.exclude_user_resolved {
+        return e.exclude_user.clone()
+    }
+    let status = SoulseekClient.get_connection_status() catch {
+        BridgeError { .. } => return .None
+    }
+    let resolved: Option<str> = match status.username {
+        .Some(u) if !u.is_empty() => .Some(u)
+        _ => .None
+    }
+    e.exclude_user = resolved.clone()
+    e.exclude_user_resolved = true
+    resolved
+}
+
+/// Executes a search (consulting TTL cache and rate limiter) and returns ranked matches.
+pub fn NicotineEngine.search_and_rank(
+    mut e: NicotineEngine,
+    query: str,
+    filter_opts: SearchFilter = SearchFilter {},
+    timeout_seconds: f64 = 6.0,
+    max_results: u64 = 25u64,
+    use_cache: bool = true,
+    exclude_user: Option<str> = .None,
+) -> Vec<SearchResultItem> needs { SoulseekClient, std.sys.Clock, std.sys.Random } fails { BridgeError } {
+    let cached: Option<Vec<SearchResultItem>> = if use_cache {
+        e.search_cache.get(query)
+    } else {
+        .None
+    }
+    let raw_items: Vec<SearchResultItem> = match cached {
+        .Some(items) => items
+        .None => {
+            let _ = e.rate_limiter.acquire()
+            let fetched = SoulseekClient.search(query, timeout_seconds)?
+            if use_cache {
+                e.search_cache.set(query, fetched.view_of())
+            }
+            fetched
+        }
+    }
+    let excl: Option<str> = match exclude_user {
+        .Some(u) => .Some(u.clone())
+        .None => resolve_exclude_user(mut e)
+    }
+    let ranked = filter_and_rank_results(
+        raw_items.view_of(),
+        .Some(filter_opts.clone()),
+        excl,
+        false,
+        .Some(query.clone()),
+        e.lexicon,
+    )
+    if ranked.len() > max_results {
+        ranked.slice(0u64, max_results)
+    } else {
+        ranked
+    }
+}
+
+priv fn check_skip_query(query: str, cleaned: str, lex: SearchLexicon) -> Option<str> {
+    if cleaned.is_empty() {
+        return .Some("Empty or invalid query provided.")
+    }
+    if is_placeholder_query(cleaned, lex) {
+        return .Some("Placeholder query '$query' (e.g. unknown track in setlist) skipped.")
+    }
+    .None
+}
+
+priv fn try_enqueue_candidate(
+    e: NicotineEngine,
+    best: SearchResultItem,
+    auto_queue: bool,
+) -> (bool, Option<str>) needs { SoulseekClient } {
+    if !auto_queue {
+        return (false, .None)
+    }
+    let err: Option<str> = try {
+        let _ = e.enqueue_download(best.user, best.virtual_path, best.size_bytes)?
+        .None
+    } catch {
+        BridgeError { message } => .Some(message)
+    }
+    (err is .None, err)
+}
+
+priv fn process_single_query(
+    mut e: NicotineEngine,
+    query: str,
+    filter_opts: SearchFilter,
+    timeout_per_search: f64,
+    auto_queue: bool,
+    min_bitrate_kbps: Option<i64>,
+    preferred_format: Option<str>,
+    exclude_user: Option<str>,
+) -> AutoDownloadSelection needs { SoulseekClient, std.sys.Clock, std.sys.Random } {
+    let cleaned = query.trim()
+    if check_skip_query(query, cleaned, e.lexicon) is .Some(reason) {
+        return AutoDownloadSelection {
+            query: query.clone()
+            matched: false
+            selection_reason: reason
+            download_enqueued: false
+        }
+    }
+    let ranked = e.search_and_rank(
+        cleaned,
+        filter_opts,
+        timeout_per_search,
+        50u64,
+        true,
+        exclude_user,
+    ) catch {
+        BridgeError { message } => {
+            return AutoDownloadSelection {
+                query: query.clone()
+                matched: false
+                selection_reason: "Search failed: $message"
+                download_enqueued: false
+                error: .Some(message)
+            }
+        }
+    }
+    let (best_opt, reason) = select_best_candidate(
+        ranked.view_of(),
+        min_bitrate_kbps,
+        preferred_format,
+        exclude_user,
+        .Some(cleaned),
+        e.lexicon,
+    )
+    let .Some(best) = best_opt else {
+        return AutoDownloadSelection {
+            query: query.clone()
+            matched: false
+            selection_reason: reason
+            download_enqueued: false
+        }
+    }
+    let (enqueued, error_msg) = try_enqueue_candidate(e, best, auto_queue)
+    AutoDownloadSelection {
+        query: query.clone()
+        matched: true
+        selected_file: .Some(best)
+        selection_reason: reason
+        download_enqueued: enqueued
+        error: error_msg
+    }
+}
+
+priv fn has_tracklist_marker(s: str) -> bool {
+    s.contains("\n") || s.contains("](http") || s.contains("://")
+}
+
+/// Searches for multiple tracks (or a pasted setlist) and queues the best match for each.
+pub fn NicotineEngine.auto_find_and_download(
+    mut e: NicotineEngine,
+    queries: [str],
+    min_bitrate_kbps: Option<i64> = .Some(320),
+    preferred_format: Option<str> = .Some("mp3"),
+    auto_queue: bool = true,
+    timeout_per_search: f64 = 6.0,
+) -> Vec<AutoDownloadSelection> needs { SoulseekClient, std.sys.Clock, std.sys.Random } {
+    let filter_opts = SearchFilter {
+        min_bitrate: min_bitrate_kbps
+        preferred_format: preferred_format.clone()
+    }
+    let parsed_queries: Vec<str> = if queries.len() == 1 && has_tracklist_marker(queries[0]) {
+        clean_tracklist_str(queries[0])
+    } else {
+        let out: Vec<str> = []
+        for q in queries {
+            if q.trim().is_empty() {
+                out.push("")
+            } else {
+                out.push(clean_track_query(q))
+            }
+        }
+        out
+    }
+    let excl = resolve_exclude_user(mut e)
+    let results: Vec<AutoDownloadSelection> = []
+    for q in parsed_queries {
+        let sel = process_single_query(
+            mut e,
+            q,
+            filter_opts,
+            timeout_per_search,
+            auto_queue,
+            min_bitrate_kbps,
+            preferred_format,
+            excl,
+        )
+        results.push(move sel)
+    }
+    results
+}

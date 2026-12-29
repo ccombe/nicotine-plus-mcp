@@ -1,0 +1,238 @@
+/// Strongly typed data models and error types for the Nicotine+ MCP server.
+namespace nicotine_mcp
+
+/// Package semantic version (kept in sync with `package.blood` and `CHANGELOG.md`).
+pub const VERSION: str = "0.10.0"
+
+/// Error raised when communication with the Nicotine+ desktop bridge fails.
+@derive(Eq, Show)
+pub struct BridgeError {
+    pub message: str
+}
+
+/// Error raised when installing the Nicotine+ bridge plugin fails.
+@derive(Eq, Show)
+pub struct PluginError {
+    pub message: str
+}
+
+/// Canonical transfer lifecycle status returned by `get_downloads_status`.
+@derive(Copy, Eq, Show)
+pub enum TransferStatus {
+    Queued
+    Connecting
+    GettingStatus
+    WaitingForUpload
+    Downloading
+    Finished
+    Failed
+    Paused
+    Aborted
+    Filtered
+    Unknown
+}
+
+/// Returns the lowercase snake_case wire string for `s`.
+pub fn TransferStatus.to_wire(s: TransferStatus) -> str {
+    match s {
+        .Queued => "queued"
+        .Connecting => "connecting"
+        .GettingStatus => "getting_status"
+        .WaitingForUpload => "waiting_for_upload"
+        .Downloading => "downloading"
+        .Finished => "finished"
+        .Failed => "failed"
+        .Paused => "paused"
+        .Aborted => "aborted"
+        .Filtered => "filtered"
+        .Unknown => "unknown"
+    }
+}
+
+/// Translates the bridge plugin's wire status string onto `TransferStatus`.
+/// Unmapped statuses return `.Unknown` instead of silently masquerading as `.Queued`.
+pub fn TransferStatus.from_plugin_wire(raw: str) -> TransferStatus {
+    let key = std.text.ascii_lower_str(raw.trim())
+    match key {
+        "queued" => .Queued
+        "waiting" => .WaitingForUpload
+        "initializing" | "establishing" => .Connecting
+        "getting_status" => .GettingStatus
+        "downloading" | "transferring" => .Downloading
+        "finished" => .Finished
+        "paused" => .Paused
+        "filtered" => .Filtered
+        "aborted" => .Aborted
+        "failed" | "cancelled" | "disconnected" | "rejected" => .Failed
+        _ => .Unknown
+    }
+}
+
+/// Represents a single file search match from a Soulseek peer.
+@derive(Eq, Show, std.Json)
+pub struct SearchResultItem {
+    pub user: str
+    pub virtual_path: str
+    pub filename: str
+    pub folder: str
+    pub size_bytes: i64
+    pub extension: str
+    pub bitrate_kbps: Option<i64> = .None
+    pub is_vbr: Option<bool> = .None
+    pub duration_seconds: Option<i64> = .None
+    pub sample_rate_hz: Option<i64> = .None
+    pub bit_depth: Option<i64> = .None
+    pub has_free_slot: bool = false
+    pub queue_position: i64 = 0
+    pub upload_speed_bps: i64 = 0
+    pub is_private: bool = false
+    pub is_online: bool = true
+    pub score: f64 = 0.0
+}
+
+/// Filters applied when ranking search results.
+@derive(Eq, Show, std.Json)
+pub struct SearchFilter {
+    pub min_bitrate: Option<i64> = .Some(320)
+    pub max_bitrate: Option<i64> = .None
+    pub preferred_format: Option<str> = .None
+    pub max_queue: Option<i64> = .None
+    pub require_free_slot: bool = false
+}
+
+/// Result of an auto-selection and optional enqueue operation for one track query.
+@derive(Eq, Show, std.Json)
+pub struct AutoDownloadSelection {
+    pub query: str
+    pub matched: bool
+    pub selected_file: Option<SearchResultItem> = .None
+    pub selection_reason: str
+    pub download_enqueued: bool = false
+    pub error: Option<str> = .None
+}
+
+/// Status information for an individual download transfer.
+@derive(Eq, Show, std.Json)
+pub struct DownloadStatusItem {
+    pub id: str
+    pub user: str
+    pub filename: str
+    pub virtual_path: str
+    pub destination_path: str
+    pub size_bytes: i64
+    pub current_bytes: i64
+    pub progress_percent: f64
+    pub speed_bps: i64
+    pub queue_position: i64
+    pub status: str
+    pub error_message: Option<str> = .None
+}
+
+/// Parses `d.status` into a typed `TransferStatus`.
+priv fn transfer_status_of(d: DownloadStatusItem) -> TransferStatus {
+    match d.status {
+        "queued" => .Queued
+        "connecting" => .Connecting
+        "getting_status" => .GettingStatus
+        "waiting_for_upload" => .WaitingForUpload
+        "downloading" => .Downloading
+        "finished" => .Finished
+        "failed" => .Failed
+        "paused" => .Paused
+        "aborted" => .Aborted
+        "filtered" => .Filtered
+        _ => .Unknown
+    }
+}
+
+/// Soulseek client connection details.
+@derive(Eq, Show, std.Json)
+pub struct ConnectionStatus {
+    pub connected: bool
+    pub username: Option<str> = .None
+    pub server_address: str
+    pub download_folder: Option<str> = .None
+    pub active_downloads_count: i64 = 0
+    pub queued_downloads_count: i64 = 0
+}
+
+/// Parsed snapshot of the bridge `/status` endpoint returned by `probe_bridge`.
+@derive(Eq, Show, std.Json)
+pub struct BridgeProbeStatus {
+    @std.Json(omit_empty: true)
+    pub connected: Option<bool> = .None
+    @std.Json(omit_empty: true)
+    pub is_online: Option<bool> = .None
+    @std.Json(omit_empty: true)
+    pub username: Option<str> = .None
+    @std.Json(omit_empty: true)
+    pub server_address: Option<str> = .None
+    @std.Json(omit_empty: true)
+    pub download_folder: Option<str> = .None
+    @std.Json(omit_empty: true)
+    pub active_downloads_count: Option<i64> = .None
+    @std.Json(omit_empty: true)
+    pub queued_downloads_count: Option<i64> = .None
+    @std.Json(omit_empty: true)
+    pub queue_length: Option<i64> = .None
+}
+
+/// Diagnostic status report for the Nicotine+ bridge setup.
+@derive(Eq, Show, std.Json)
+pub struct BridgeDiagnostics {
+    pub bridge_responding: bool
+    pub plugin_installed: bool
+    pub plugin_enabled: bool
+    pub plugins_dir: str
+    pub config_path: str
+    pub status_data: Option<BridgeProbeStatus> = .None
+    pub recommendation: str
+}
+
+/// Result returned by `queue_download`.
+@derive(Eq, Show, std.Json)
+pub struct QueueDownloadResponse {
+    pub success: bool
+    pub transfer_id: str
+    pub message: str
+}
+
+/// Result returned by `clear_finished_downloads`.
+@derive(Copy, Eq, Show, std.Json)
+pub struct ClearDownloadsResponse {
+    pub success: bool
+    pub cleared_count: i64
+}
+
+/// Result returned by `cancel_download`.
+@derive(Eq, Show, std.Json)
+pub struct CancelDownloadResponse {
+    pub success: bool
+    pub transfer_id: str
+    pub message: str
+}
+
+/// Result returned by `install_bridge_plugin`.
+@derive(Eq, Show, std.Json)
+pub struct InstallPluginResponse {
+    pub success: bool
+    @std.Json(omit_empty: true)
+    pub installed_path: Option<str> = .None
+    @std.Json(omit_empty: true)
+    pub next_steps: Option<Vec<str>> = .None
+    @std.Json(omit_empty: true)
+    pub error: Option<str> = .None
+}
+
+/// Connection status payload enriched with diagnostics when disconnected.
+@derive(Eq, Show, std.Json)
+pub struct ConnectionStatusWithDiagnostics {
+    pub connected: bool
+    pub username: Option<str> = .None
+    pub server_address: str
+    pub download_folder: Option<str> = .None
+    pub active_downloads_count: i64
+    pub queued_downloads_count: i64
+    pub bridge_diagnostics: BridgeDiagnostics
+    pub actionable_feedback: str
+}

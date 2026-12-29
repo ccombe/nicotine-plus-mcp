@@ -1,0 +1,155 @@
+/// Soulseek rate limiting, flood protection, and TTL search-result cache.
+namespace nicotine_mcp
+
+priv const NS_PER_MS: u64 = 1_000_000u64
+priv const DEFAULT_CACHE_TTL_NS: u64 = 120_000_000_000u64
+priv const DEFAULT_MIN_INTERVAL_NS: u64 = 3_500_000_000u64
+priv const DEFAULT_BURST_WINDOW_NS: u64 = 15_000_000_000u64
+priv const DEFAULT_JITTER_MIN_NS: u64 = 100_000_000u64
+priv const DEFAULT_JITTER_MAX_NS: u64 = 500_000_000u64
+
+/// In-memory bounded LRU+TTL cache for raw Soulseek search results, backed by `pkg/cache`.
+pub struct SearchResultCache {
+    priv inner: cache.Cache<str, Vec<SearchResultItem>>
+}
+
+/// Creates a `SearchResultCache` with default 120s TTL and 200 entries.
+pub fn SearchResultCache.new(default_ttl_ns: u64 = DEFAULT_CACHE_TTL_NS, max_entries: u64 = 200u64) -> SearchResultCache fails { cache.Error } {
+    let cap: u64 = if max_entries > 0u64 { max_entries } else { 1u64 }
+    let cfg = cache.Config {
+        max_entries: cap
+        ttl_ns: default_ttl_ns
+        policy: .Lru
+    }
+    let inner = cache.Cache.new<str, Vec<SearchResultItem>>(cfg)?
+    SearchResultCache { inner }
+}
+
+priv fn cache_key(query: str) -> str {
+    std.text.ascii_lower_str(query.trim())
+}
+
+/// Reads a cloned copy of cached results at monotonic timestamp `now_ns`.
+pub fn SearchResultCache.get_at(mut c: SearchResultCache, query: str, now_ns: u64) -> Option<Vec<SearchResultItem>> {
+    c.inner.get_at(cache_key(query), now_ns)
+}
+
+/// Reads a cloned copy of cached results using `std.sys.Clock.now()`.
+pub fn SearchResultCache.get(mut c: SearchResultCache, query: str) -> Option<Vec<SearchResultItem>> needs { std.sys.Clock } {
+    c.get_at(query, std.sys.Clock.now())
+}
+
+/// Inserts a copy of `results` under the normalized query key at monotonic timestamp `now_ns`.
+pub fn SearchResultCache.set_at(mut c: SearchResultCache, query: str, results: [SearchResultItem], now_ns: u64) {
+    let _ = c.inner.put_at(cache_key(query), results.to_vec(), now_ns)
+}
+
+/// Inserts a copy of `results` under the normalized query key using `std.sys.Clock.now()`.
+pub fn SearchResultCache.set(mut c: SearchResultCache, query: str, results: [SearchResultItem]) needs { std.sys.Clock } {
+    c.set_at(query, results, std.sys.Clock.now())
+}
+
+/// Clears all entries from the cache.
+pub fn SearchResultCache.clear(mut c: SearchResultCache) {
+    c.inner.clear()
+}
+
+/// Returns the number of entries currently stored (including not-yet-purged expired entries).
+priv fn cache_len(c: SearchResultCache) -> u64 {
+    c.inner.len()
+}
+
+/// Soulseek search rate limiter enforcing both minimum spacing and burst window limits.
+pub struct SoulseekRateLimiter {
+    pub min_interval_ns: u64 = DEFAULT_MIN_INTERVAL_NS
+    pub burst_limit: u64 = 4u64
+    pub burst_window_ns: u64 = DEFAULT_BURST_WINDOW_NS
+    pub jitter_min_ns: u64 = DEFAULT_JITTER_MIN_NS
+    pub jitter_max_ns: u64 = DEFAULT_JITTER_MAX_NS
+    priv last_search_ns: Option<u64> = .None
+    priv recent_searches: Vec<u64> = []
+}
+
+/// Creates a rate limiter with the standard Soulseek defaults.
+pub fn SoulseekRateLimiter.new() -> SoulseekRateLimiter {
+    SoulseekRateLimiter {}
+}
+
+/// Creates a fast zero-delay rate limiter for unit tests.
+priv fn fast_rate_limiter() -> SoulseekRateLimiter {
+    SoulseekRateLimiter {
+        min_interval_ns: 0u64
+        burst_limit: 1_000u64
+        burst_window_ns: 1_000u64 * NS_PER_MS
+        jitter_min_ns: 0u64
+        jitter_max_ns: 0u64
+    }
+}
+
+priv fn prune_recent(mut r: SoulseekRateLimiter, now_ns: u64) {
+    let keep_from: u64 = 0u64
+    while keep_from < r.recent_searches.len() {
+        let ts = r.recent_searches[keep_from]
+        if now_ns >= ts && (now_ns - ts) > r.burst_window_ns {
+            keep_from += 1u64
+        } else {
+            break
+        }
+    }
+    if keep_from > 0u64 {
+        let next = r.recent_searches.slice(keep_from, r.recent_searches.len())
+        r.recent_searches = next
+    }
+}
+
+/// Pure delay calculation at monotonic timestamp `now_ns` with caller-supplied `jitter_ns`.
+pub fn SoulseekRateLimiter.compute_delay_ns(mut r: SoulseekRateLimiter, now_ns: u64, jitter_ns: u64) -> u64 {
+    prune_recent(mut r, now_ns)
+    let burst_delay: u64 = if r.burst_limit > 0u64 && r.recent_searches.len() >= r.burst_limit {
+        let oldest = r.recent_searches[0]
+        let unlock = oldest + r.burst_window_ns
+        if unlock > now_ns { unlock - now_ns } else { 0u64 }
+    } else {
+        0u64
+    }
+    let interval_delay: u64 = match r.last_search_ns {
+        .Some(last) => {
+            let unlock = last + r.min_interval_ns
+            if unlock > now_ns { unlock - now_ns } else { 0u64 }
+        }
+        .None => 0u64
+    }
+    let base = std.num.max(burst_delay, interval_delay)
+    base + jitter_ns
+}
+
+/// Records an executed search at monotonic timestamp `executed_at_ns`.
+pub fn SoulseekRateLimiter.record_at(mut r: SoulseekRateLimiter, executed_at_ns: u64) {
+    r.last_search_ns = .Some(executed_at_ns)
+    r.recent_searches.push(executed_at_ns)
+}
+
+priv fn sample_jitter_ns(r: SoulseekRateLimiter) -> u64 needs { std.sys.Random } {
+    if r.jitter_max_ns == 0u64 || r.jitter_max_ns <= r.jitter_min_ns {
+        return r.jitter_min_ns
+    }
+    let span = (r.jitter_max_ns - r.jitter_min_ns) + 1u64
+    let draw: u64 = if span >= 1u64 {
+        std.rand.below(span) ?? 0u64
+    } else {
+        0u64
+    }
+    r.jitter_min_ns + draw
+}
+
+/// Sleeps as needed to respect Soulseek search rate limits, returning delayed nanoseconds.
+pub fn SoulseekRateLimiter.acquire(mut r: SoulseekRateLimiter) -> u64 needs { std.sys.Clock, std.sys.Random } {
+    let now = std.sys.Clock.now()
+    let jitter = sample_jitter_ns(r)
+    let delay_ns = r.compute_delay_ns(now, jitter)
+    if delay_ns > 10u64 * NS_PER_MS {
+        std.time.sleep(std.time.nanos(delay_ns))
+    }
+    r.record_at(std.sys.Clock.now())
+    delay_ns
+}

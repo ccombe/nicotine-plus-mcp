@@ -1,0 +1,265 @@
+/// Pure search filtering, scoring, ranking, and candidate selection algorithms.
+namespace nicotine_mcp
+
+priv fn round1(x: f64) -> f64 {
+    std.f64.round(x * 10.0) / 10.0
+}
+
+priv fn round2(x: f64) -> f64 {
+    std.f64.round(x * 100.0) / 100.0
+}
+
+priv fn format_f64_compact(x: f64) -> str {
+    let s = "$x"
+    if s.ends_with(".0") { s } else { s }
+}
+
+priv fn normalize_format(fmt: Option<str>) -> Option<str> {
+    let .Some(raw) = fmt else { return .None }
+    let trimmed = std.text.ascii_lower_str(raw.trim())
+    let stripped = trim_ascii_chars(trimmed, ".")
+    if stripped.is_empty() { .None } else { .Some(stripped) }
+}
+
+priv fn extract_keywords(query: Option<str>, lex: SearchLexicon) -> Vec<str> {
+    let .Some(q) = query else { return [] }
+    if q.is_empty() { return [] }
+    let out: Vec<str> = []
+    let cur = std.bytes.Bytes.new()
+    let bv = std.bytes.of_str(q)
+    let bs = bv.view_of()
+    for i in 0..=bs.len() {
+        let is_ws = i == bs.len() || bs[i] == ' ' || bs[i] == '\t' || bs[i] == '\n' || bs[i] == '\r'
+        if !is_ws {
+            cur.push_byte(bs[i])
+            continue
+        }
+        if cur.is_empty() { continue }
+        let raw = cur.view_of()
+        let token = std.text.from_utf8_slice(raw) ?? ""
+        cur.clear()
+        let w = std.text.ascii_lower_str(trim_ascii_chars(token, "-_.,()[]{}'\""))
+        if w.len() >= 2 && !lex.stop_words.contains(w) {
+            out.push(move w)
+        }
+    }
+    out
+}
+
+priv fn score_keywords(filename: str, virtual_path: str, keywords: [str]) -> f64 {
+    if keywords.is_empty() { return 0.0 }
+    let searchable = std.text.ascii_lower_str("$filename $virtual_path")
+    let matches: i64 = 0
+    for kw in keywords {
+        if searchable.contains(kw) {
+            matches += 1
+        }
+    }
+    if matches > 0 { matches.to_f64() * 100.0 } else { -300.0 }
+}
+
+priv fn score_format(ext: str, pref: Option<str>, lex: SearchLexicon) -> f64 {
+    if pref is .Some(p) && !p.is_empty() {
+        if ext == p { return 500.0 }
+        return if lex.supported_extensions.contains(ext) { 50.0 } else { 0.0 }
+    }
+    if ext == "flac" { return 200.0 }
+    if lex.is_lossy_extension(ext) { 100.0 } else { 0.0 }
+}
+
+priv fn score_bitrate(ext: str, bitrate: Option<i64>, min_bitrate: Option<i64>) -> f64 {
+    if ext == "flac" { return 0.0 }
+    let .Some(br) = bitrate else { return 0.0 }
+    let .Some(min_br) = min_bitrate else { return br.to_f64() * 0.3 }
+    if br >= min_br {
+        300.0 + (br.to_f64() * 0.3)
+    } else {
+        -((min_br - br).to_f64() * 4.0)
+    }
+}
+
+priv fn score_queue_and_speed(has_free_slot: bool, queue_position: i64, upload_speed_bps: i64) -> f64 {
+    let q_pos: i64 = if queue_position > 1 { queue_position } else { 1 }
+    let base: f64 = if has_free_slot {
+        2000.0
+    } else {
+        -(500.0 + (q_pos.to_f64() * 50.0))
+    }
+    let speed_kb = upload_speed_bps.to_f64() / 1024.0
+    let capped_kb: f64 = if speed_kb < 5000.0 { speed_kb } else { 5000.0 }
+    let speed_adj: f64 = if upload_speed_bps > 0 { capped_kb * 0.2 } else { -300.0 }
+    base + speed_adj
+}
+
+/// Calculates a deterministic numerical fitness score for a search candidate.
+priv fn score_search_result(
+    item: SearchResultItem,
+    min_bitrate: Option<i64> = .None,
+    preferred_format: Option<str> = .None,
+    query: Option<str> = .None,
+    lex: SearchLexicon = default_lexicon(),
+) -> f64 {
+    if item.is_private { return -100000.0 }
+    let ext = std.text.ascii_lower_str(item.extension)
+    let pref = normalize_format(preferred_format)
+    let keywords = extract_keywords(query, lex)
+    let total = score_keywords(item.filename, item.virtual_path, keywords.view_of())
+        + score_format(ext, pref, lex)
+        + score_bitrate(ext, item.bitrate_kbps, min_bitrate)
+        + score_queue_and_speed(item.has_free_slot, item.queue_position, item.upload_speed_bps)
+    round2(total)
+}
+
+priv fn passes_user_status(item: SearchResultItem, exclude_user_lower: Option<str>) -> bool {
+    if item.is_private || !item.is_online { return false }
+    if exclude_user_lower is .Some(excl) && !excl.is_empty() {
+        return std.text.ascii_lower_str(item.user.trim()) != excl
+    }
+    true
+}
+
+priv fn passes_extension(ext: str, pref_fmt: Option<str>, lex: SearchLexicon) -> bool {
+    if !lex.supported_extensions.contains(ext) { return false }
+    if pref_fmt is .Some(p) && (p == "mp3" || p == "flac") {
+        return ext == "mp3" || ext == "flac"
+    }
+    true
+}
+
+priv fn passes_queue(item: SearchResultItem, max_q: Option<i64>, req_free: bool) -> bool {
+    if req_free && !(item.has_free_slot && item.queue_position == 0) {
+        return false
+    }
+    if max_q is .Some(limit) && item.queue_position > limit {
+        return false
+    }
+    true
+}
+
+priv fn passes_bitrate(ext: str, bitrate: Option<i64>, min_br: Option<i64>, max_br: Option<i64>) -> bool {
+    if ext == "flac" { return true }
+    let .Some(br) = bitrate else { return true }
+    if min_br is .Some(lo) && br < lo { return false }
+    if max_br is .Some(hi) && br > hi { return false }
+    true
+}
+
+priv fn item_passes_filters(
+    item: SearchResultItem,
+    pref_fmt: Option<str>,
+    min_br: Option<i64>,
+    max_br: Option<i64>,
+    max_q: Option<i64>,
+    req_free: bool,
+    exclude_user_lower: Option<str>,
+    lex: SearchLexicon,
+) -> bool {
+    if !passes_user_status(item, exclude_user_lower) { return false }
+    let ext = std.text.ascii_lower_str(item.extension)
+    if !passes_extension(ext, pref_fmt, lex) { return false }
+    if !passes_queue(item, max_q, req_free) { return false }
+    passes_bitrate(ext, item.bitrate_kbps, min_br, max_br)
+}
+
+/// Filters candidates according to `filter_opts` and returns fresh scored copies
+/// sorted strictly descending by `score` without mutating inputs.
+pub fn filter_and_rank_results(
+    results: [SearchResultItem],
+    filter_opts: Option<SearchFilter> = .None,
+    exclude_user: Option<str> = .None,
+    require_free_slot: bool = false,
+    query: Option<str> = .None,
+    lex: SearchLexicon = default_lexicon(),
+) -> Vec<SearchResultItem> {
+    let min_br: Option<i64> = match filter_opts {
+        .Some(f) => f.min_bitrate
+        .None => .None
+    }
+    let max_br: Option<i64> = match filter_opts {
+        .Some(f) => f.max_bitrate
+        .None => .None
+    }
+    let pref_fmt: Option<str> = match filter_opts {
+        .Some(f) => normalize_format(f.preferred_format)
+        .None => .None
+    }
+    let max_q: Option<i64> = match filter_opts {
+        .Some(f) => f.max_queue
+        .None => .None
+    }
+    let req_free = require_free_slot || match filter_opts {
+        .Some(f) => f.require_free_slot
+        .None => false
+    }
+    let exclude_lower: Option<str> = match exclude_user {
+        .Some(u) if !u.trim().is_empty() => .Some(std.text.ascii_lower_str(u.trim()))
+        _ => .None
+    }
+    let keywords = extract_keywords(query, lex)
+
+    let filtered: Vec<SearchResultItem> = []
+    for item in results {
+        if !item_passes_filters(item, pref_fmt, min_br, max_br, max_q, req_free, exclude_lower, lex) {
+            continue
+        }
+        let ext = std.text.ascii_lower_str(item.extension)
+        let computed = round2(
+            score_keywords(item.filename, item.virtual_path, keywords.view_of())
+                + score_format(ext, pref_fmt, lex)
+                + score_bitrate(ext, item.bitrate_kbps, min_br)
+                + score_queue_and_speed(item.has_free_slot, item.queue_position, item.upload_speed_bps),
+        )
+        let copy = item.clone()
+        copy.score = computed
+        filtered.push(move copy)
+    }
+
+    filtered.sort_by { a, b =>
+        if a.score > b.score { .Less }
+        else if a.score < b.score { .Greater }
+        else { .Equal }
+    }
+    filtered
+}
+
+priv fn format_candidate_reason(best: SearchResultItem) -> str {
+    let speed_kb = round1(best.upload_speed_bps.to_f64() / 1024.0)
+    let is_free = best.has_free_slot || best.queue_position == 0
+    let queue_desc = if is_free {
+        "Free upload slot (queue: 0)"
+    } else {
+        "Queue position ${best.queue_position}"
+    }
+    let quality_desc = match best.bitrate_kbps {
+        .Some(br) if br > 0 => "$br kbps"
+        _ => std.text.ascii_upper_str(best.extension)
+    }
+    let score_s = format_f64_compact(best.score)
+    "Selected best match '${best.filename}' from user '${best.user}' [$quality_desc, $queue_desc, Speed: $speed_kb KB/s, Score: $score_s]"
+}
+
+/// Selects the single optimal candidate using the 4-pass fallback strategy.
+pub fn select_best_candidate(
+    results: [SearchResultItem],
+    min_bitrate: Option<i64> = .Some(320),
+    preferred_format: Option<str> = .Some("mp3"),
+    exclude_user: Option<str> = .None,
+    query: Option<str> = .None,
+    lex: SearchLexicon = default_lexicon(),
+) -> (Option<SearchResultItem>, str) {
+    let passes: Vec<(SearchFilter, bool)> = [
+        (SearchFilter { min_bitrate, preferred_format: preferred_format.clone() }, true)
+        (SearchFilter { min_bitrate: .None, preferred_format: preferred_format.clone() }, true)
+        (SearchFilter { min_bitrate: .None, preferred_format: .None }, true)
+        (SearchFilter { min_bitrate: .None, preferred_format: preferred_format.clone() }, false)
+    ]
+    for pass in passes {
+        let (f_opts, req_free) = pass
+        let ranked = filter_and_rank_results(results, .Some(f_opts.clone()), exclude_user, req_free, query, lex)
+        if ranked.get_cloned(0) is .Some(best) {
+            let reason = format_candidate_reason(best)
+            return (.Some(best), reason)
+        }
+    }
+    (.None, "No suitable search results found matching criteria.")
+}

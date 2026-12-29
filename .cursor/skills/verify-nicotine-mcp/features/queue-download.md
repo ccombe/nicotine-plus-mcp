@@ -21,7 +21,7 @@ Preconditions:
 - Stub bridge up; URL exported; artifacts dir exists.
 
 - **Enqueue.** Run
-  `uv run python .cursor/skills/verify-nicotine-mcp/scripts/mcp_stdio.py 'call:queue_download:{"user":"peer_alpha","virtual_path":"Music/Kavinsky - Nightcall.mp3","size_bytes":8500000}' > "$SCRATCH/artifacts/queue-download/enqueue.jsonl"`.
+  `python3 .cursor/skills/verify-nicotine-mcp/scripts/mcp_stdio.py 'call:queue_download:{"user":"peer_alpha","virtual_path":"Music/Kavinsky - Nightcall.mp3","size_bytes":8500000}' > "$SCRATCH/artifacts/queue-download/enqueue.jsonl"`.
   `content[0].text` parses as JSON with `"success": true` and
   `"transfer_id": "peer_alpha:Music/Kavinsky - Nightcall.mp3"`.
 - **Seam proof.** Grep `$SCRATCH/bridge-log.jsonl` for `"path": "/download"`

@@ -1,0 +1,122 @@
+namespace nicotine_mcp
+
+test "parse_route_line parses default gateway IPv4 from /proc/net/route" {
+    assert parse_route_line("Iface Destination Gateway") is .None
+    assert parse_route_line("eth0 00000000 019015AC 0003") == .Some("172.21.144.1")
+    assert parse_route_line("eth0 0010A8C0 00000000 0001") is .None
+}
+
+test "get_candidate_bridge_urls respects override, env var, and WSL gateway" {
+    provide { std.sys.MemFs(), std.sys.Env.Test } {
+        assert get_candidate_bridge_urls(.Some("http://10.0.0.5:8088")) == ["http://10.0.0.5:8088"]
+
+        std.sys.Env.Test.set("NICOTINE_BRIDGE_URL", "http://127.0.0.1:9999")
+        assert get_candidate_bridge_urls() == ["http://127.0.0.1:9999"]
+
+        std.sys.Env.Test.unset("NICOTINE_BRIDGE_URL")
+        let plain = get_candidate_bridge_urls()
+        assert plain == ["http://127.0.0.1:8088", "http://localhost:8088"]
+
+        std.sys.Fs.make_dir_all("/proc/net")?
+        std.sys.write_text("/proc/version", "Linux microsoft WSL2")?
+        std.sys.write_text(
+            "/proc/net/route",
+            "Iface\tDestination\tGateway\neth0\t00000000\t019015AC\t0003\n",
+        )?
+        let wsl_urls = get_candidate_bridge_urls()
+        assert wsl_urls.len() == 3
+        assert wsl_urls[0] == "http://172.21.144.1:8088"
+    }
+}
+
+test "DesktopBridge maps plugin statuses, handles unknown, and validates clear_finished" {
+    provide { std.sys.MemFs(), std.sys.Env.Test, http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get(
+            "/downloads",
+            200,
+            """
+            [
+                {"id":"p:1","user":"p","filename":"a.mp3","virtual_path":"a.mp3","destination_path":"/d/a.mp3","size_bytes":1,"current_bytes":1,"progress_percent":100.0,"speed_bps":0,"queue_position":0,"status":"REJECTED"},
+                {"id":"p:2","user":"p","filename":"b.mp3","virtual_path":"b.mp3","destination_path":"/d/b.mp3","size_bytes":1,"current_bytes":0,"progress_percent":0.0,"speed_bps":0,"queue_position":0,"status":"WAITING"},
+                {"id":"p:3","user":"p","filename":"c.mp3","virtual_path":"c.mp3","destination_path":"/d/c.mp3","size_bytes":1,"current_bytes":0,"progress_percent":0.0,"speed_bps":0,"queue_position":0,"status":"ESTABLISHING"},
+                {"id":"p:4","user":"p","filename":"d.mp3","virtual_path":"d.mp3","destination_path":"/d/d.mp3","size_bytes":1,"current_bytes":0,"progress_percent":0.0,"speed_bps":0,"queue_position":0,"status":"CANCELLED"},
+                {"id":"p:5","user":"p","filename":"e.mp3","virtual_path":"e.mp3","destination_path":"/d/e.mp3","size_bytes":1,"current_bytes":0,"progress_percent":0.0,"speed_bps":0,"queue_position":0,"status":"SOME_FUTURE_STATUS"},
+                {"user":"ok","virtual_path":"q","status":"FINISHED","progress_percent":"not-a-float"}
+            ]
+            """,
+        )
+        http.ClientStubCtrl.on_post("/clear_finished", 200, "[\"unexpected\"]")
+
+        provide { DesktopBridge(.Some("http://127.0.0.1:8088")) } {
+            let items = SoulseekClient.get_downloads_status()?
+            assert items.len() == 5
+            assert transfer_status_of(items[0]) is .Failed
+            assert transfer_status_of(items[1]) is .WaitingForUpload
+            assert transfer_status_of(items[2]) is .Connecting
+            assert transfer_status_of(items[3]) is .Failed
+            assert transfer_status_of(items[4]) is .Unknown
+
+            let clear_res = try SoulseekClient.clear_downloads()
+            assert clear_res is .Err(BridgeError { .. })
+        }
+    }
+}
+
+test "DesktopBridge full CRUD flow and probe_bridge" {
+    provide { std.sys.MemFs(), std.sys.Env.Test, http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get(
+            "/status",
+            200,
+            r#"{"connected":true,"username":"bridge_user","server_address":"slsk.test:2242","download_folder":"/downloads","active_downloads_count":2,"queued_downloads_count":5}"#,
+        )
+        http.ClientStubCtrl.on_post(
+            "/search",
+            200,
+            r#"[{"user":"remote_peer","virtual_path":"Music/Track.flac","filename":"Track.flac","folder":"Music","size_bytes":35000000,"extension":"flac","bitrate_kbps":1000,"has_free_slot":true,"queue_position":0,"upload_speed_bps":500000},{"user":"malformed_only"}]"#,
+        )
+        http.ClientStubCtrl.on_post("/download", 200, r#"{"success":true,"message":"Enqueued"}"#)
+        http.ClientStubCtrl.on_post("/clear_finished", 200, r#"{"cleared_count":3}"#)
+        http.ClientStubCtrl.on_post(
+            "/cancel",
+            200,
+            r#"{"success":true,"transfer_id":"remote_peer:Music/Track.flac","message":"Cancelled"}"#,
+        )
+
+        let .Some(probe) = probe_bridge(.Some("http://127.0.0.1:8088")) else {
+            assert false
+            return
+        }
+        assert probe.connected == .Some(true)
+        assert probe.username == .Some("bridge_user")
+
+        provide { DesktopBridge(.Some("http://127.0.0.1:8088")) } {
+            let status = SoulseekClient.get_connection_status()?
+            assert status.connected
+            assert status.username == .Some("bridge_user")
+            assert status.active_downloads_count == 2
+
+            let results = SoulseekClient.search("Track", 6.0)?
+            assert results.len() == 1
+            assert results[0].filename == "Track.flac"
+
+            let tid = SoulseekClient.enqueue_download("remote_peer", "Music/Track.flac", 35_000_000)?
+            assert tid == "remote_peer:Music/Track.flac"
+
+            assert SoulseekClient.clear_downloads()? == 3
+
+            let cancel = SoulseekClient.cancel_download("remote_peer:Music/Track.flac")?
+            assert cancel.success
+        }
+    }
+}
+
+test "DesktopBridge returns disconnected status and None probe when unreachable" {
+    provide { std.sys.MemFs(), std.sys.Env.Test, http.Client.Stub(.empty()) } {
+        assert probe_bridge(.Some("http://127.0.0.1:9999")) is .None
+        provide { DesktopBridge(.Some("http://127.0.0.1:9999")) } {
+            let status = SoulseekClient.get_connection_status()?
+            assert !status.connected
+            assert status.active_downloads_count == 0
+        }
+    }
+}

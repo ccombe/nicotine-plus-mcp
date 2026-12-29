@@ -26,6 +26,8 @@ share/python-wheels/
 .installed.cfg
 *.egg
 MANIFEST
+nicotine-mcp
+nicotine-mcp.exe
 
 # Virtual environments
 .venv/

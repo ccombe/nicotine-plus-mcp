@@ -1,0 +1,114 @@
+namespace nicotine_mcp
+
+priv fn engine_item(user: str, filename: str, br: i64, free: bool) -> SearchResultItem {
+    SearchResultItem {
+        user: user.clone()
+        virtual_path: "Music/$filename"
+        filename: filename.clone()
+        folder: "Music"
+        size_bytes: 9_000_000
+        extension: "mp3"
+        bitrate_kbps: .Some(br)
+        has_free_slot: free
+        queue_position: if free { 0 } else { 3 }
+        upload_speed_bps: 1_000_000
+    }
+}
+
+test "NicotineEngine end-to-end search, auto_find_and_download, placeholder skip, and clear" {
+    let backend = MockBackend.new(MockState {
+        connected: true
+        username: "test_pro"
+        mock_results: [engine_item("mock_dj", "Kavinsky - Nightcall.mp3", 320, true)]
+    })
+    defer backend.release()
+
+    provide {
+        std.sys.Clock.Fixed
+        std.sys.Random.Fixed
+        MockSoulseek(backend)
+    } {
+        let engine = NicotineEngine.with_components(
+            fast_rate_limiter(),
+            SearchResultCache.new()?,
+            default_lexicon(),
+        )
+        let status = engine.get_connection_status()?
+        assert status.connected
+        assert status.username == .Some("test_pro")
+
+        let results = engine.search_and_rank("Nightcall")?
+        assert results.len() == 1
+        assert results[0].filename == "Kavinsky - Nightcall.mp3"
+
+        let queries: Vec<str> = ["Kavinsky - Nightcall", "ID - ID", "   "]
+        let selections = engine.auto_find_and_download(queries.view_of())
+        assert selections.len() == 3
+        assert selections[0].matched
+        assert selections[0].download_enqueued
+        assert !selections[1].matched
+        assert selections[1].selection_reason.contains("Placeholder query")
+        assert !selections[2].matched
+        assert selections[2].selection_reason.contains("Empty or invalid query")
+
+        let downloads = engine.get_downloads_status()?
+        assert downloads.len() == 1
+        assert engine.clear_downloads()? == 1
+        assert engine.get_downloads_status()?.is_empty()
+    }
+}
+
+test "NicotineEngine memoizes exclude_user only after success" {
+    let backend = MockBackend.new(MockState {
+        connected: true
+        username: "local_user"
+        mock_results: [engine_item("peer1", "song.mp3", 320, true)]
+        fail_status_remaining: 2u64
+    })
+    defer backend.release()
+
+    provide {
+        std.sys.Clock.Fixed
+        std.sys.Random.Fixed
+        MockSoulseek(backend)
+    } {
+        let engine = NicotineEngine.with_components(
+            fast_rate_limiter(),
+            SearchResultCache.new()?,
+            default_lexicon(),
+        )
+        let _ = engine.search_and_rank("a", SearchFilter {}, 6.0, 25u64, false)?
+        let _ = engine.search_and_rank("b", SearchFilter {}, 6.0, 25u64, false)?
+        assert mock_status_calls(backend) == 2u64
+
+        let _ = engine.search_and_rank("c", SearchFilter {}, 6.0, 25u64, false)?
+        assert mock_status_calls(backend) == 3u64
+        let _ = engine.search_and_rank("d", SearchFilter {}, 6.0, 25u64, false)?
+        assert mock_status_calls(backend) == 3u64
+    }
+}
+
+test "NicotineEngine cache hit rescores independently from pristine raw items" {
+    let backend = MockBackend.new(MockState {
+        connected: true
+        username: "local_user"
+        mock_results: [engine_item("peer1", "song.mp3", 320, true)]
+    })
+    defer backend.release()
+
+    provide {
+        std.sys.Clock.Fixed
+        std.sys.Random.Fixed
+        MockSoulseek(backend)
+    } {
+        let engine = NicotineEngine.with_components(
+            fast_rate_limiter(),
+            SearchResultCache.new()?,
+            default_lexicon(),
+        )
+        let first = engine.search_and_rank("song", SearchFilter { min_bitrate: .None })?
+        let second = engine.search_and_rank("song", SearchFilter { min_bitrate: .Some(320), preferred_format: .Some("flac") })?
+        assert first.len() == 1 && second.len() == 1
+        assert first[0].score != second[0].score
+    }
+}

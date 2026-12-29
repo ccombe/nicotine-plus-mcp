@@ -116,15 +116,18 @@ def main() -> None:
         sys.exit(__doc__)
     reqs = _build_requests(specs)
 
-    uv_bin = shutil.which("uv") or "uv"
+    repo_root = os.environ.get("VERIFY_REPO_ROOT", os.getcwd())
+    binary = os.environ.get("NICOTINE_MCP_BIN", os.path.join(repo_root, "dist", "nicotine-mcp"))
+    if not os.path.exists(binary):
+        binary = shutil.which("nicotine-mcp") or binary
     proc = subprocess.Popen(  # skipcq: BAN-B607
-        [uv_bin, "run", "nicotine-mcp", "--transport", "stdio"],
+        [binary, "--transport", "stdio"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
         env=dict(os.environ),
-        cwd=os.environ.get("VERIFY_REPO_ROOT", os.getcwd()),
+        cwd=repo_root,
     )
     if proc.stdin is None or proc.stdout is None:
         proc.kill()

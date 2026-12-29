@@ -6,63 +6,40 @@ on:
   pull_request:
     branches: [master, main]
 
-env:
-  PYTHONUTF8: "1"
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  lint-and-typecheck:
-    name: Lint, Types & Audit (Ubuntu, Python 3.11)
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv with Cache
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-          version: "latest"
-
-      - name: Set up Python 3.11
-        run: uv python install 3.11
-
-      - name: Install Dependencies
-        run: uv sync --locked --all-groups --no-install-project --no-build
-
-      - name: Lint, Type Check & Security Audit
-        run: uv run --locked --no-project --no-build poe lint
-
-      - name: Verify Standalone Binary & Package Build
-        run: uv run --locked --no-project --no-build poe build
-
-  test:
-    name: Cross-Platform Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
+  check-and-test:
+    name: Blood Check, Lint, Test & Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ["3.11", "3.12"]
+        os: [ubuntu-latest, macos-latest]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install uv with Cache
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-          version: "latest"
+      - name: Install Clang (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
 
-      - name: Set up Python ${{ matrix.python-version }}
-        run: uv python install ${{ matrix.python-version }}
+      - name: Install Blood
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Install Dependencies
-        run: uv sync --locked --all-groups --no-install-project --no-build
+      - name: Check, Lint, Test & Build
+        run: |
+          blood check
+          blood lint
+          blood test
+          mkdir -p dist
+          blood build -o dist/nicotine-mcp
 
-      - name: Run Cross-Platform Tests
-        run: uv run --locked --no-project --no-build poe test
+      - name: Syntax-Check Embedded Bridge Plugin
+        run: python3 -m py_compile plugin/nicotine_mcp_bridge/__init__.py

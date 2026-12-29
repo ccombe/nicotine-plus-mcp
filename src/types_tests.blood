@@ -1,0 +1,95 @@
+namespace nicotine_mcp
+
+test "SearchFilter defaults match Python model" {
+    let f = SearchFilter {}
+    assert f.min_bitrate == .Some(320)
+    assert f.max_bitrate is .None
+    assert f.preferred_format is .None
+    assert f.max_queue is .None
+    assert !f.require_free_slot
+}
+
+test "SearchResultItem JSON roundtrip preserves fields" {
+    let item = SearchResultItem {
+        user: "test_user"
+        virtual_path: "Music/Track.mp3"
+        filename: "Track.mp3"
+        folder: "Music"
+        size_bytes: 10_485_760
+        extension: "mp3"
+        bitrate_kbps: .Some(320)
+        has_free_slot: true
+        queue_position: 0
+        upload_speed_bps: 500_000
+        score: 1250.0
+    }
+    let encoded = std.json.encode(item)
+    let decoded = std.json.decode<SearchResultItem>(encoded)?
+    assert decoded.user == "test_user"
+    assert decoded.bitrate_kbps == .Some(320)
+    assert decoded.has_free_slot
+    assert decoded.score == 1250.0
+}
+
+test "DownloadStatusItem wire status and TransferStatus mapping" {
+    let dl = DownloadStatusItem {
+        id: "user:path"
+        user: "user"
+        filename: "song.flac"
+        virtual_path: "path"
+        destination_path: "/downloads/song.flac"
+        size_bytes: 20_000_000
+        current_bytes: 10_000_000
+        progress_percent: 50.0
+        speed_bps: 1_000_000
+        queue_position: 0
+        status: TransferStatus.to_wire(.Downloading)
+    }
+    assert transfer_status_of(dl) is .Downloading
+    assert dl.progress_percent == 50.0
+    assert TransferStatus.from_plugin_wire("REJECTED") is .Failed
+    assert TransferStatus.from_plugin_wire("WAITING") is .WaitingForUpload
+    assert TransferStatus.from_plugin_wire("ESTABLISHING") is .Connecting
+    assert TransferStatus.from_plugin_wire("CANCELLED") is .Failed
+    assert TransferStatus.from_plugin_wire("TRANSFERRING") is .Downloading
+    assert TransferStatus.from_plugin_wire("SOME_FUTURE_STATUS") is .Unknown
+}
+
+test "AutoDownloadSelection and ConnectionStatus models" {
+    let item = SearchResultItem {
+        user: "music_lover"
+        virtual_path: "Music/Around the World.mp3"
+        filename: "Around the World.mp3"
+        folder: "Music"
+        size_bytes: 10_000_000
+        extension: "mp3"
+        bitrate_kbps: .Some(320)
+        has_free_slot: true
+        queue_position: 0
+        upload_speed_bps: 100_000
+    }
+    let sel = AutoDownloadSelection {
+        query: "Daft Punk"
+        matched: true
+        selected_file: .Some(item)
+        selection_reason: "Found 320kbps MP3 with free upload slot"
+        download_enqueued: true
+    }
+    assert sel.matched
+    assert sel.download_enqueued
+    let .Some(chosen) = sel.selected_file else { assert false; return }
+    assert chosen.user == "music_lover"
+    assert chosen.bitrate_kbps == .Some(320)
+
+    let conn = ConnectionStatus {
+        connected: true
+        username: .Some("myuser")
+        server_address: "server.slsknet.org:2242"
+        download_folder: .Some("/home/user/Downloads")
+        active_downloads_count: 2
+        queued_downloads_count: 5
+    }
+    assert conn.connected
+    assert conn.username == .Some("myuser")
+    assert conn.active_downloads_count == 2
+}
