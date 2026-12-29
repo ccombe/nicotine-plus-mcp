@@ -1,0 +1,141 @@
+/// In-memory mock adapter implementing `SoulseekClient` for deterministic offline tests.
+namespace nicotine_mcp
+
+/// Mutable backing state for `MockSoulseek`.
+pub struct MockState {
+    pub connected: bool = true
+    pub username: str = "test_user"
+    pub mock_results: Vec<SearchResultItem> = []
+    pub enqueued_downloads: Vec<(str, str, i64)> = []
+    pub downloads_status: Vec<DownloadStatusItem> = []
+    pub status_calls: u64 = 0u64
+    pub fail_status_remaining: u64 = 0u64
+}
+
+/// Shareable, mutex-synchronized handle to `MockState` (`release` when done).
+pub struct MockBackend {
+    pub inner: std.sync.Shared<std.sync.Mutex<MockState>>
+}
+
+/// Allocates a new `MockBackend` with the given initial state.
+pub fn MockBackend.new(move state: MockState) -> MockBackend {
+    MockBackend { inner: std.sync.Shared.new_mutex(move state) }
+}
+
+/// Creates a second owned reference to the same backing `MockState`.
+pub fn MockBackend.share(b: MockBackend) -> MockBackend {
+    MockBackend { inner: std.sync.Shared.share(b.inner) }
+}
+
+/// Releases this handle to the backing `MockState`.
+pub fn MockBackend.release(move b: MockBackend) {
+    let MockBackend { inner } = move b
+    std.sync.Shared.release_mutex(move inner)
+}
+
+/// Returns the number of `get_connection_status` calls observed so far.
+priv fn mock_status_calls(b: MockBackend) -> u64 {
+    std.sync.Shared.with_mutex(b.inner, { s => s.status_calls })
+}
+
+priv fn extract_basename(vpath: str) -> str {
+    let normalized = vpath.replace("/", "\\")
+    let parts = normalized.split("\\")
+    let last = parts.get_cloned(parts.len() - 1) ?? ""
+    if last.is_empty() { vpath.clone() } else { last }
+}
+
+/// Deterministic in-memory `SoulseekClient` layer backed by `MockBackend`.
+pub layer MockSoulseek(backend: MockBackend): SoulseekClient {
+    fn get_connection_status() -> ConnectionStatus fails { BridgeError } {
+        std.sync.Shared.with_mutex(backend.inner, { (mut s) -> Result<ConnectionStatus, BridgeError> =>
+            s.status_calls += 1u64
+            if s.fail_status_remaining > 0u64 {
+                s.fail_status_remaining -= 1u64
+                return .Err(BridgeError { message: "bridge down" })
+            }
+            .Ok(ConnectionStatus {
+                connected: s.connected
+                username: .Some(s.username.clone())
+                server_address: "server.slsknet.org:2242"
+                download_folder: .Some("/mock/downloads")
+                active_downloads_count: s.downloads_status.len().to_i64()
+                queued_downloads_count: 0
+            })
+        })?
+    }
+
+    fn search(query: str, _timeout_seconds: f64) -> Vec<SearchResultItem> fails { BridgeError } {
+        let q_lower = std.text.ascii_lower_str(query)
+        std.sync.Shared.with_mutex(backend.inner, { (s) -> Vec<SearchResultItem> =>
+            let out: Vec<SearchResultItem> = []
+            for item in s.mock_results {
+                let fn_l = std.text.ascii_lower_str(item.filename)
+                let vp_l = std.text.ascii_lower_str(item.virtual_path)
+                if fn_l.contains(q_lower) || vp_l.contains(q_lower) {
+                    out.push(item.clone())
+                }
+            }
+            out
+        })
+    }
+
+    fn enqueue_download(user: str, virtual_path: str, size_bytes: i64) -> str fails { BridgeError } {
+        let tid = "$user:$virtual_path"
+        std.sync.Shared.with_mutex(backend.inner, { (mut s) -> () =>
+            s.enqueued_downloads.push((user.clone(), virtual_path.clone(), size_bytes))
+            s.downloads_status.push(DownloadStatusItem {
+                id: tid.clone()
+                user: user.clone()
+                filename: extract_basename(virtual_path)
+                virtual_path: virtual_path.clone()
+                destination_path: "/mock/downloads/$virtual_path"
+                size_bytes
+                current_bytes: 0
+                progress_percent: 0.0
+                speed_bps: 500_000
+                queue_position: 0
+                status: TransferStatus.to_wire(.Downloading)
+            })
+        })
+        tid
+    }
+
+    fn get_downloads_status() -> Vec<DownloadStatusItem> fails { BridgeError } {
+        std.sync.Shared.with_mutex(backend.inner, { (s) -> Vec<DownloadStatusItem> =>
+            s.downloads_status.clone()
+        })
+    }
+
+    fn clear_downloads() -> i64 fails { BridgeError } {
+        std.sync.Shared.with_mutex(backend.inner, { (mut s) -> i64 =>
+            let count = s.downloads_status.len().to_i64()
+            s.downloads_status.clear()
+            count
+        })
+    }
+
+    fn cancel_download(transfer_id: str) -> CancelDownloadResponse fails { BridgeError } {
+        std.sync.Shared.with_mutex(backend.inner, { (mut s) -> CancelDownloadResponse =>
+            let before = s.downloads_status.len()
+            let kept: Vec<DownloadStatusItem> = []
+            for d in s.downloads_status {
+                if d.id != transfer_id {
+                    kept.push(d.clone())
+                }
+            }
+            s.downloads_status = kept
+            let cancelled = before != s.downloads_status.len()
+            let msg = if cancelled {
+                "Cancelled '$transfer_id'"
+            } else {
+                "No transfer '$transfer_id' found"
+            }
+            CancelDownloadResponse {
+                success: cancelled
+                transfer_id: transfer_id.clone()
+                message: msg
+            }
+        })
+    }
+}

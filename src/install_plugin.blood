@@ -1,0 +1,427 @@
+/// Cross-platform installer and health diagnostics for the Nicotine+ MCP Bridge plugin.
+///
+/// Embedded assets (`PLUGIN_INFO_CONTENT`, `PLUGIN_INIT_PY_CONTENT`) come from
+/// `src/plugin_assets.blood`, so the compiled native binary is self-contained.
+namespace nicotine_mcp
+
+/// Runtime platform controlling default Nicotine+ plugin and config discovery.
+@derive(Copy, Eq, Show)
+pub enum Platform {
+    Linux
+    MacOs
+    Windows
+    Wsl
+}
+
+priv fn is_wsl() -> bool needs { std.sys.Fs } {
+    let content = std.sys.Fs.read_text("/proc/version") catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return false
+    }
+    std.text.ascii_lower_str(content).contains("microsoft")
+}
+
+/// Detects the current platform (WSL is checked dynamically via `/proc/version`).
+pub fn detect_platform() -> Platform needs { std.sys.Fs } {
+    if is_wsl() { return .Wsl }
+    match std.os.target() {
+        .Windows => .Windows
+        .MacOs => .MacOs
+        _ => .Linux
+    }
+}
+
+priv fn platform_label(p: Platform) -> str {
+    match p {
+        .Wsl => "WSL"
+        .Windows => "win32"
+        .MacOs => "darwin"
+        .Linux => "linux"
+    }
+}
+
+priv fn is_skipped_windows_user(name: str) -> bool {
+    name == "Default"
+        || name == "Default User"
+        || name == "Public"
+        || name == "All Users"
+        || name == "desktop.ini"
+}
+
+/// Locates the Windows Nicotine+ plugins directory from inside WSL via `/mnt/c/Users`.
+pub fn wsl_windows_plugins_dir(users_root: str = "/mnt/c/Users") -> Option<str> needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(users_root) catch {
+        std.sys.IoError { .. } => return .None
+    }
+    let valid_users: Vec<str> = []
+    for entry in entries {
+        if is_skipped_windows_user(entry.name) { continue }
+        let full = std.path.join(users_root, entry.name)
+        let stat = std.sys.Fs.stat(full) catch {
+            std.sys.IoError { .. } => continue
+        }
+        if stat.kind is .Dir {
+            valid_users.push(move full)
+        }
+    }
+    if valid_users.is_empty() { return .None }
+    valid_users.sort()
+
+    for user_dir in valid_users {
+        let nic_dir = std.path.join(user_dir, "AppData/Roaming/nicotine")
+        let stat = std.sys.Fs.stat(nic_dir) catch {
+            std.sys.IoError { .. } => continue
+        }
+        if stat.kind is .Dir {
+            return .Some(std.path.join(nic_dir, "plugins"))
+        }
+    }
+    .Some(std.path.join(valid_users[0], "AppData/Roaming/nicotine/plugins"))
+}
+
+priv fn windows_plugins_dir(home: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var("APPDATA") is .Some(appdata) && !appdata.is_empty() {
+        return std.path.join(appdata, "nicotine/plugins")
+    }
+    std.path.join(home, "AppData/Roaming/nicotine/plugins")
+}
+
+priv fn linux_plugins_dir(home: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var("XDG_DATA_HOME") is .Some(xdg) && !xdg.is_empty() {
+        return std.path.join(xdg, "nicotine/plugins")
+    }
+    std.path.join(home, ".local/share/nicotine/plugins")
+}
+
+/// Returns the Nicotine+ plugins directory for an explicit `platform` and `home`.
+pub fn get_nicotine_plugins_dir_for(platform: Platform, home: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    match platform {
+        .Wsl => wsl_windows_plugins_dir() ?? linux_plugins_dir(home)
+        .Windows => windows_plugins_dir(home)
+        .MacOs => std.path.join(home, "Library/Application Support/nicotine/plugins")
+        .Linux => linux_plugins_dir(home)
+    }
+}
+
+/// Returns the platform-appropriate Nicotine+ plugins directory.
+pub fn get_nicotine_plugins_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? std.sys.Env.var("USERPROFILE") ?? ""
+    get_nicotine_plugins_dir_for(detect_platform(), home)
+}
+
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let stat = std.sys.Fs.stat(path) catch {
+        std.sys.IoError { .. } => return false
+    }
+    stat.kind is .File
+}
+
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    let stat = std.sys.Fs.stat(path) catch {
+        std.sys.IoError { .. } => return false
+    }
+    stat.kind is .Dir
+}
+
+/// Resolves `<base>/config/config` (file), `<base>/config` (file), or `<base>/config/config` if `<base>/config` is a directory.
+pub fn resolve_existing_config(base_dir: str) -> Option<str> needs { std.sys.Fs } {
+    let flat = std.path.join(base_dir, "config")
+    let nested = std.path.join(flat, "config")
+    if is_file(nested) { return .Some(nested) }
+    if is_file(flat) { return .Some(flat) }
+    if is_dir(flat) { return .Some(nested) }
+    .None
+}
+
+/// Returns the Nicotine+ config file path for an explicit `platform` and `home`.
+pub fn get_nicotine_config_path_for(platform: Platform, home: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let plugins_dir = get_nicotine_plugins_dir_for(platform, home)
+    let parent = std.path.parent(plugins_dir) ?? plugins_dir
+    if resolve_existing_config(parent) is .Some(existing) {
+        return existing
+    }
+    match platform {
+        .Windows => {
+            let win_plugins = windows_plugins_dir(home)
+            let win_base = std.path.parent(win_plugins) ?? win_plugins
+            resolve_existing_config(win_base) ?? std.path.join(win_base, "config")
+        }
+        .MacOs => std.path.join(home, "Library/Application Support/nicotine/config")
+        .Linux | .Wsl => {
+            if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(xdg) && !xdg.is_empty() {
+                std.path.join(xdg, "nicotine/config")
+            } else {
+                std.path.join(home, ".config/nicotine/config")
+            }
+        }
+    }
+}
+
+/// Returns the platform-appropriate Nicotine+ configuration file path.
+pub fn get_nicotine_config_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? std.sys.Env.var("USERPROFILE") ?? ""
+    get_nicotine_config_path_for(detect_platform(), home)
+}
+
+priv const CONFIG_ENABLE_TRUE: str = "enable = True"
+priv const CONFIG_DEFAULT_ENABLED: str = "enabled = ['nicotine_mcp_bridge']"
+priv const PLUGIN_NAME: str = "nicotine_mcp_bridge"
+
+priv fn parse_python_str_list(raw: str) -> Option<Vec<str>> {
+    let s = raw.trim()
+    if s.len() < 2 || s.byte(0) != '[' || s.byte(s.len() - 1) != ']' {
+        return .None
+    }
+    let inner = s[1..(s.len() - 1)].trim()
+    if inner.is_empty() { return .Some([]) }
+    let items: Vec<str> = []
+    for part in inner.split(",") {
+        let p = part.trim()
+        if p.is_empty() { continue }
+        if p.len() < 2 { return .None }
+        let q = p.byte(0)
+        if (q != '\'' && q != '"') || p.byte(p.len() - 1) != q {
+            return .None
+        }
+        items.push(p[1..(p.len() - 1)].clone())
+    }
+    .Some(items)
+}
+
+priv fn format_python_str_list(items: [str]) -> str {
+    let quoted: Vec<str> = []
+    for item in items {
+        quoted.push("'$item'")
+    }
+    "enabled = [${std.text.join(quoted, ", ")}]"
+}
+
+priv fn update_enabled_plugins_line(line_val: str) -> str {
+    let parts = line_val.split("=")
+    if parts.len() < 2 { return CONFIG_DEFAULT_ENABLED }
+    let eq_idx = line_val.find("=") ?? return CONFIG_DEFAULT_ENABLED
+    let rhs = line_val[(eq_idx + 1)..line_val.len()]
+    let .Some(items) = parse_python_str_list(rhs) else {
+        return CONFIG_DEFAULT_ENABLED
+    }
+    if items.contains(PLUGIN_NAME) {
+        return line_val.clone()
+    }
+    items.push(PLUGIN_NAME.clone())
+    format_python_str_list(items.view_of())
+}
+
+priv fn find_plugins_section_bounds(lines: [str]) -> (Option<u64>, u64) {
+    let start: Option<u64> = .None
+    for i in 0..lines.len() {
+        let low = std.text.ascii_lower_str(lines[i].trim())
+        if low == "[plugins]" {
+            start = .Some(i)
+            break
+        }
+    }
+    let .Some(s) = start else { return (.None, lines.len()) }
+    for j in (s + 1)..lines.len() {
+        if lines[j].trim().starts_with("[") {
+            return (.Some(s), j)
+        }
+    }
+    (.Some(s), lines.len())
+}
+
+/// Pure helper ensuring `[plugins]` exists with `enable = True` and `'nicotine_mcp_bridge'` enabled.
+pub fn inject_or_update_plugins_section(content: str) -> str {
+    let lines: Vec<str> = []
+    for ln in content.lines() {
+        lines.push(ln.clone())
+    }
+    let (start_opt, end_idx) = find_plugins_section_bounds(lines.view_of())
+    let .Some(start) = start_opt else {
+        lines.push("\n[plugins]")
+        lines.push(CONFIG_ENABLE_TRUE.clone())
+        lines.push(CONFIG_DEFAULT_ENABLED.clone())
+        return "${std.text.join(lines, "\n")}\n"
+    }
+
+    let found_enable = false
+    let found_enabled = false
+    for i in (start + 1)..end_idx {
+        let trimmed = lines[i].trim()
+        if trimmed.starts_with("enable") && !trimmed.starts_with("enabled") {
+            lines[i] = CONFIG_ENABLE_TRUE
+            found_enable = true
+        } else if trimmed.starts_with("enabled") {
+            lines[i] = update_enabled_plugins_line(lines[i])
+            found_enabled = true
+        }
+    }
+    if !found_enabled {
+        lines.insert(start + 1, CONFIG_DEFAULT_ENABLED.clone()) catch {
+            NotFound { .. } => lines.push(CONFIG_DEFAULT_ENABLED.clone())
+        }
+    }
+    if !found_enable {
+        lines.insert(start + 1, CONFIG_ENABLE_TRUE.clone()) catch {
+            NotFound { .. } => lines.push(CONFIG_ENABLE_TRUE.clone())
+        }
+    }
+    "${std.text.join(lines, "\n")}\n"
+}
+
+/// Pure helper returning `true` when `content` enables `nicotine_mcp_bridge` in `[plugins]`.
+pub fn is_plugin_enabled_in_config_text(content: str) -> bool {
+    let lines: Vec<str> = []
+    for ln in content.lines() {
+        lines.push(ln.clone())
+    }
+    let (start_opt, end_idx) = find_plugins_section_bounds(lines.view_of())
+    let .Some(start) = start_opt else { return false }
+    for i in (start + 1)..end_idx {
+        let trimmed = lines[i].trim()
+        if !trimmed.starts_with("enabled") { continue }
+        let eq_idx = trimmed.find("=") ?? continue
+        let rhs = trimmed[(eq_idx + 1)..trimmed.len()]
+        if parse_python_str_list(rhs) is .Some(items) {
+            return items.contains(PLUGIN_NAME)
+        }
+        return false
+    }
+    false
+}
+
+/// Auto-enables `nicotine_mcp_bridge` in the Nicotine+ configuration file if it exists.
+pub fn enable_plugin_in_config(config_path: str) -> bool needs { std.sys.Fs } {
+    let content = std.sys.Fs.read_text(config_path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return false
+    }
+    let updated = inject_or_update_plugins_section(content)
+    let ok = try {
+        std.sys.write_text(config_path, updated)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    ok
+}
+
+/// Returns `true` if `nicotine_mcp_bridge` is listed under `[plugins] enabled` in `config_path`.
+pub fn is_plugin_enabled_in_config(config_path: str) -> bool needs { std.sys.Fs } {
+    let content = std.sys.Fs.read_text(config_path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return false
+    }
+    is_plugin_enabled_in_config_text(content)
+}
+
+/// Builds the human-readable diagnostic recommendation covering all 5 health states.
+priv fn build_diagnostic_recommendation(
+    bridge_responding: bool,
+    plugin_installed: bool,
+    plugin_enabled: bool,
+    plugins_dir: str,
+    status_data: Option<BridgeProbeStatus>,
+) -> str {
+    if !bridge_responding {
+        if !plugin_installed {
+            return "⚠️ Bridge plugin is NOT installed in $plugins_dir. Run 'nicotine-mcp install-plugin' to install it automatically."
+        }
+        if !plugin_enabled {
+            return "⚠️ Bridge plugin is installed in $plugins_dir, but not active in config. Enable 'Nicotine+ MCP Bridge' in Nicotine+ Preferences -> Plugins, or run 'nicotine-mcp install-plugin'."
+        }
+        return "⚠️ Bridge plugin is installed and enabled, but not responding on port 8088. Please ensure the Nicotine+ desktop client is open, or restart Nicotine+ to activate the plugin."
+    }
+
+    let slsk_online: bool = match status_data {
+        .Some(s) => s.connected ?? s.is_online ?? true
+        .None => true
+    }
+    if !slsk_online {
+        return "⚠️ Bridge is responding, but Nicotine+ is currently offline from the Soulseek server. Click 'Connect' inside Nicotine+."
+    }
+    let username: str = match status_data {
+        .Some(s) => match s.username {
+            .Some(u) if !u.is_empty() => u
+            _ => "unknown"
+        }
+        .None => "unknown"
+    }
+    let active_dl: i64 = match status_data {
+        .Some(s) => s.active_downloads_count ?? s.queue_length ?? 0
+        .None => 0
+    }
+    "✅ Bridge is online and connected to Soulseek (user: $username, active downloads: $active_dl)"
+}
+
+/// Runs diagnostic checks against the local Nicotine+ plugin installation and bridge HTTP endpoint.
+pub fn diagnose_bridge(override_url: Option<str> = .None) -> BridgeDiagnostics needs { std.sys.Env, std.sys.Fs, http.Client } {
+    let plugins_dir = get_nicotine_plugins_dir()
+    let plugin_installed = is_dir(std.path.join(plugins_dir, PLUGIN_NAME))
+    let config_path = get_nicotine_config_path()
+    let plugin_enabled = is_plugin_enabled_in_config(config_path)
+
+    let status_data = probe_bridge(override_url, 1500u64)
+    let bridge_responding = status_data.is_some()
+    let recommendation = build_diagnostic_recommendation(
+        bridge_responding,
+        plugin_installed,
+        plugin_enabled,
+        plugins_dir,
+        status_data,
+    )
+    BridgeDiagnostics {
+        bridge_responding
+        plugin_installed
+        plugin_enabled
+        plugins_dir
+        config_path
+        status_data
+        recommendation
+    }
+}
+
+/// Writes embedded bridge plugin files into `target_plugins_dir/nicotine_mcp_bridge`
+/// and enables the plugin in `cfg_file` if it exists.
+pub fn install_plugin_to(target_plugins_dir: str, cfg_file: str) -> str needs { std.sys.Fs } fails { PluginError } {
+    let target_plugin_dir = std.path.join(target_plugins_dir, PLUGIN_NAME)
+    std.sys.Fs.make_dir_all(target_plugin_dir) catch {
+        err => fail PluginError { message: "Failed to create plugin directory '$target_plugin_dir': $err" }
+    }
+    let info_path = std.path.join(target_plugin_dir, "PLUGININFO")
+    let init_path = std.path.join(target_plugin_dir, "__init__.py")
+    std.sys.write_text(info_path, PLUGIN_INFO_CONTENT) catch {
+        err => fail PluginError { message: "Failed to write '$info_path': $err" }
+    }
+    std.sys.write_text(init_path, PLUGIN_INIT_PY_CONTENT) catch {
+        err => fail PluginError { message: "Failed to write '$init_path': $err" }
+    }
+    let _ = enable_plugin_in_config(cfg_file)
+    target_plugin_dir
+}
+
+/// Writes `s` to stdout, returning `false` on broken-pipe or I/O errors.
+pub fn write_stdout_quiet(s: str) -> bool needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(s)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+/// Detects the platform, installs the embedded bridge plugin, enables it in config,
+/// and prints progress messages to stdout.
+pub fn install_plugin() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { PluginError } {
+    let platform = detect_platform()
+    let plugins_dir = get_nicotine_plugins_dir()
+    let cfg_file = get_nicotine_config_path()
+    let target_dir = std.path.join(plugins_dir, PLUGIN_NAME)
+
+    let _ = write_stdout_quiet("🔍 Detected environment: ${platform_label(platform)}\n")
+    let _ = write_stdout_quiet("📂 Installing Nicotine+ MCP Bridge plugin to:\n   $target_dir\n")
+
+    let installed = install_plugin_to(plugins_dir, cfg_file)?
+    if is_plugin_enabled_in_config(cfg_file) {
+        let _ = write_stdout_quiet("✅ Plugin automatically enabled in config: $cfg_file\n")
+    }
+    let _ = write_stdout_quiet("✅ Plugin files installed successfully!\n")
+    let _ = write_stdout_quiet("The bridge will automatically listen on port 8088 for MCP clients.\n")
+    installed
+}

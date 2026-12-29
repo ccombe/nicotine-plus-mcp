@@ -1,216 +1,77 @@
 # nicotine-plus-mcp
 
-[![PyPI](https://img.shields.io/pypi/v/nicotine-plus-mcp)](https://pypi.org/project/nicotine-plus-mcp/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/ccombe/nicotine-plus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/ccombe/nicotine-plus-mcp/actions/workflows/ci.yml)
-[![DeepSource](https://app.deepsource.com/gh/ccombe/nicotine-plus-mcp.svg/?label=active+issues&show_trend=true)](https://app.deepsource.com/gh/ccombe/nicotine-plus-mcp/)
+[![Language: Blood](https://img.shields.io/badge/Blood-v0.0.26-crimson.svg)](https://github.com/anomalyco/blood)
 
-A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server (`mcp>=2.3.0`, `2026-07-28` spec) and standalone single-binary tool that lets AI assistants search, rank, and download music directly through your running **Nicotine+** Soulseek desktop client.
+A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server written in **[Blood](https://github.com/anomalyco/blood)** (`v0.0.26`) that compiles to a standalone ~3.4 MB native executable and lets AI assistants search, rank, and download music directly through your running **Nicotine+** Soulseek desktop client.
+
+> [!NOTE]
+> Only the tiny Nicotine+ desktop bridge plugin ([`plugin/nicotine_mcp_bridge/`](plugin/nicotine_mcp_bridge/)) remains Python, because Nicotine+ is a Python/GTK application that loads Python `BasePlugin` subclasses. Both plugin files are embedded verbatim inside [`src/plugin_assets.blood`](src/plugin_assets.blood), so the native `nicotine-mcp` binary is completely self-contained.
 
 ---
 
-## 🏛️ System Architecture
+## System Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Host["🖥️ AI Client Environment"]
-        AI["🤖 AI Assistant<br/>(Claude Desktop / Cursor / Windsurf / Antigravity)"]
-        CLI["💻 CLI / Shell<br/>(nicotine-mcp doctor / install-plugin / snippet)"]
+    subgraph Host["AI Client Environment"]
+        AI["AI Assistant<br/>(Claude Desktop / Cursor / Windsurf / Antigravity)"]
+        CLI["CLI / Shell<br/>(nicotine-mcp doctor / install-plugin / snippet)"]
     end
 
-    subgraph MCP["📦 nicotine-plus-mcp (Server & Domain)"]
-        Router["⚡ MCPServer & ToolAnnotations<br/>(src/nicotine_mcp/server.py)"]
-        Engine["🧠 NicotineEngine & RateLimiter<br/>(src/nicotine_mcp/engine.py)"]
-        Domain["🎯 Tracklist Sanitizer, Ranker & Lexicon<br/>(tracklist.py, search_helper.py, config.py)"]
-        Ports["🔌 Ports & Adapters Layer<br/>(ports.py, adapters/bridge.py, adapters/mock.py)"]
+    subgraph MCP["nicotine-plus-mcp (Blood Native Binary)"]
+        Router["MCP Session & ToolAnnotations<br/>(src/server.blood via pkg/mcp)"]
+        Engine["NicotineEngine & RateLimiter<br/>(src/engine.blood, src/rate_limiter.blood)"]
+        Domain["Tracklist Sanitizer, Scorer & Lexicon<br/>(tracklist.blood, scoring.blood, lexicon.blood)"]
+        Ports["service SoulseekClient & layers<br/>(ports.blood, bridge.blood, mock.blood)"]
     end
 
-    subgraph Desktop["🎵 Nicotine+ Desktop App (GUI)"]
-        Plugin["📦 nicotine_mcp_bridge Plugin<br/>(ThreadingHTTPServer on 127.0.0.1:8088)"]
-        NicoCore["⚙️ Nicotine+ Core Engine<br/>(Transfers, Search Tabs, Downloads)"]
+    subgraph Desktop["Nicotine+ Desktop App (GUI)"]
+        Plugin["nicotine_mcp_bridge Python Plugin<br/>(ThreadingHTTPServer on 127.0.0.1:8088)"]
+        NicoCore["Nicotine+ Core Engine<br/>(Transfers, Search Tabs, Downloads)"]
     end
 
-    subgraph Network["🌐 Soulseek P2P Network"]
+    subgraph Network["Soulseek P2P Network"]
         SlskNet["Peers & Slsk Server<br/>(server.slsknet.org:2242)"]
     end
 
-    AI -- "MCP Protocol (stdio / Streamable HTTP / SSE)" --> Router
-    CLI -- "Subcommands (doctor, install-plugin)" --> Engine
+    AI -- "MCP JSON-RPC (stdio / streamable-http / sse)" --> Router
+    CLI -- "Subcommands (doctor, install-plugin, snippet)" --> Engine
     Router --> Engine
     Engine --> Domain
     Engine --> Ports
-    Ports -- "Loopback HTTP REST IPC<br/>(/status, /search, /download, /downloads, /clear_finished)" --> Plugin
+    Ports -- "Loopback HTTP REST IPC<br/>(/status, /search, /download, /downloads, /cancel, /clear_finished)" --> Plugin
     Plugin <--> NicoCore
     NicoCore <--> SlskNet
 ```
 
 ---
 
-## 🧩 Component & Package Overview
+## Prerequisites
 
-```mermaid
-classDiagram
-    direction TB
-
-    namespace ExternalAI {
-        class MCPClient {
-            +stdio / streamable-http / SSE
-            +list_tools()
-            +call_tool()
-        }
-    }
-
-    namespace NicotineMCPPackage {
-        class CLIEntrypoint {
-            +main()
-            +run_doctor()
-            +install_plugin()
-            +print_snippet()
-        }
-        class MCPServer {
-            +search_tracks()
-            +auto_find_and_download()
-            +queue_download()
-            +get_downloads_status()
-            +clear_finished_downloads()
-            +get_connection_status()
-            +install_bridge_plugin()
-        }
-        class NicotineEngine {
-            +get_connection_status()
-            +search_and_rank()
-            +enqueue_download()
-            +auto_select_and_download()
-            +clear_finished_downloads()
-        }
-        class TracklistModule {
-            +clean_track_query()
-            +clean_tracklist()
-            +is_placeholder_query()
-        }
-        class SearchHelper {
-            +score_candidate()
-            +filter_and_rank_results()
-        }
-        class SearchLexicon {
-            +supported_extensions
-            +stop_words
-            +placeholders
-            +load_lexicon()
-        }
-        class SoulseekClientPort {
-            <<interface>>
-            +get_connection_status()
-            +search()
-            +enqueue_download()
-            +get_downloads_status()
-            +clear_downloads()
-        }
-        class DesktopBridgeAdapter {
-            +probe_bridge()
-            +raw_http_request()
-            +get_connection_status()
-            +search()
-            +enqueue_download()
-            +get_downloads_status()
-            +clear_downloads()
-        }
-        class MockSoulseekAdapter {
-            +get_connection_status()
-            +search()
-            +enqueue_download()
-            +get_downloads_status()
-            +clear_downloads()
-        }
-    }
-
-    namespace NicotineApp {
-        class MCPBridgePlugin {
-            +ThreadingHTTPServer
-            +BridgeHTTPRequestHandler
-            +file_search_response()
-            +perform_search()
-            +enqueue_download()
-            +get_downloads()
-            +clear_finished_downloads()
-        }
-        class PyNicotineCore {
-            +downloads.enqueue_download()
-            +search.do_search()
-            +users & transfers
-        }
-    }
-
-    MCPClient --> MCPServer : stdio / streamable-http / SSE
-    CLIEntrypoint --> MCPServer : run
-    MCPServer --> NicotineEngine : invokes
-    NicotineEngine --> TracklistModule : sanitizes queries
-    NicotineEngine --> SearchHelper : scores & ranks
-    TracklistModule --> SearchLexicon : reads rules
-    SearchHelper --> SearchLexicon : reads rules
-    NicotineEngine --> SoulseekClientPort : depends on port
-    DesktopBridgeAdapter ..|> SoulseekClientPort : implements
-    MockSoulseekAdapter ..|> SoulseekClientPort : implements
-    DesktopBridgeAdapter --> MCPBridgePlugin : HTTP IPC (8088)
-    MCPBridgePlugin --> PyNicotineCore : internal hooks
-```
+- **Nicotine+** ≥ 3.3 installed, running, and logged in to Soulseek (<https://nicotine-plus.org>)
+- **Zero Python prerequisites** to run the MCP server binary.
+- To build from source: **Blood `0.0.26`** and **Clang 16+**.
 
 ---
 
-## ⚡ Prerequisites
+## Quick Start & Build from Source
 
-- **Nicotine+** ≥ 3.3 installed, running, and logged in to Soulseek
-  - Download: <https://nicotine-plus.org>
-- **Zero prerequisites** if using the standalone release executable (`nicotine-mcp-Windows-X64.exe` / `nicotine-mcp-Linux-X64` / `nicotine-mcp-macOS-ARM64`), or **Python** ≥ 3.11 if installing via `uvx` / `pip`.
+```sh
+# Install Blood (Linux x86-64/arm64, macOS arm64)
+curl -fsSL https://blood-lang.org/install.sh | sh
+export PATH="$HOME/.blood/bin:$PATH"
 
----
+# Build the standalone native executable
+blood build -o dist/nicotine-mcp
 
-## 🚀 Quick Start & Installation
-
-### Option A: Standalone Executable (Recommended, No Python Required)
-
-Download the latest pre-compiled single binary for your operating system from [GitHub Releases](https://github.com/ccombe/nicotine-plus-mcp/releases/latest):
-
-- **Windows (x64)**: Download [`nicotine-mcp-Windows-X64.exe`](https://github.com/ccombe/nicotine-plus-mcp/releases/latest)
-- **Linux (x86_64)**: Download [`nicotine-mcp-Linux-X64`](https://github.com/ccombe/nicotine-plus-mcp/releases/latest)
-- **macOS (Apple Silicon / ARM64)**: Download [`nicotine-mcp-macOS-ARM64`](https://github.com/ccombe/nicotine-plus-mcp/releases/latest)
-- **Bridge Plugin Archive**: [`nicotine_mcp_bridge.zip`](https://github.com/ccombe/nicotine-plus-mcp/releases/latest) *(also bundled inside the binary and auto-installed via `install-plugin`)*
-
----
-
-### Option B: via `uvx` or `pip`
-
-```bash
-# Run directly without installing (requires uv)
-uvx --from nicotine-plus-mcp nicotine-mcp
-
-# Or install globally
-pip install nicotine-plus-mcp
-# or: uv tool install nicotine-plus-mcp
-
-# Install the bridge plugin into Nicotine+
-nicotine-install-plugin
+# Check health & install the embedded bridge plugin into Nicotine+
+./dist/nicotine-mcp doctor
+./dist/nicotine-mcp install-plugin
 ```
 
----
-
-## 🔌 One-Click Plugin Installation & Diagnostics
-
-The plugin installer automatically discovers your Nicotine+ configuration folder, copies the bridge plugin, and enables it:
-
-### Windows (PowerShell / Command Prompt)
-
-```powershell
-.\nicotine-mcp-Windows-X64.exe doctor
-.\nicotine-mcp-Windows-X64.exe install-plugin
-```
-
-### macOS / Linux / WSL (Terminal)
-
-```bash
-./nicotine-mcp doctor
-./nicotine-mcp install-plugin
-```
+Or download a pre-built executable (`nicotine-mcp-Linux-X64` / `nicotine-mcp-macOS-ARM64` / `nicotine-mcp-Windows-X64.exe`) and [`nicotine_mcp_bridge.zip`](https://github.com/ccombe/nicotine-plus-mcp/releases/latest) from [GitHub Releases](https://github.com/ccombe/nicotine-plus-mcp/releases/latest).
 
 ### Target Plugin Directories Detected per OS
 
@@ -223,30 +84,14 @@ The plugin installer automatically discovers your Nicotine+ configuration folder
 
 ---
 
-## 🛠️ MCP Client Configuration
+## MCP Client Configuration
 
-You can generate the exact JSON configuration for your system anytime by running `nicotine-mcp snippet` (or `.\nicotine-mcp-Windows-X64.exe snippet`).
+Generate a snippet anytime with `./dist/nicotine-mcp snippet` (or `--client cursor`).
 
-The server supports three MCP transports via `--transport`:
+Supported transports via `--transport` / `-t` (or `NICOTINE_MCP_TRANSPORT`):
 - `stdio` *(default)*
-- `streamable-http` *(stateless HTTP with JSON responses, `--host` / `--port`)*
-- `sse` *(legacy Server-Sent Events, `--host` / `--port`)*
-
-### Claude Desktop / Cursor / Windsurf / Antigravity (`mcp_config.json`)
-
-#### Windows (Standalone `.exe`)
-
-```json
-{
-  "mcpServers": {
-    "nicotine-plus": {
-      "command": "C:\\Users\\<YourUsername>\\Downloads\\nicotine-mcp-Windows-X64.exe"
-    }
-  }
-}
-```
-
-#### macOS / Linux (Standalone binary)
+- `streamable-http` *(stateless HTTP JSON-RPC on `POST /mcp` and `POST /`, `--host` / `--port`)*
+- `sse` *(legacy Server-Sent Events on `GET /sse` + `POST /messages`, `--host` / `--port`)*
 
 ```json
 {
@@ -258,118 +103,71 @@ The server supports three MCP transports via `--transport`:
 }
 ```
 
-#### Via `uvx` (All Platforms)
+### Bridge Network Binding
 
-```json
-{
-  "mcpServers": {
-    "nicotine-plus": {
-      "command": "uvx",
-      "args": ["--from", "nicotine-plus-mcp", "nicotine-mcp"]
-    }
-  }
-}
-```
+The bridge plugin binds to `127.0.0.1:8088` by default. If your MCP client runs somewhere that cannot reach loopback (e.g., WSL or a container), set `NICOTINE_BRIDGE_HOST` before starting Nicotine+:
 
-#### WSL Environment (Agent running in WSL, Nicotine+ running on Windows Host)
-
-```json
-{
-  "mcpServers": {
-    "nicotine-plus": {
-      "command": "/home/<user>/.local/bin/nicotine-mcp"
-    }
-  }
-}
-```
-
-*(The bridge adapter statelessly probes `127.0.0.1`, the WSL Windows host gateway IP, and `localhost` on each request.)*
-
-#### Bridge network binding
-
-Since v0.7.1 the bridge plugin binds to `127.0.0.1` (loopback) by default —
-the REST API is unauthenticated, so a wide bind would let anyone on your LAN
-search your shares and enqueue downloads from your account.
-
-If your MCP agent runs somewhere that cannot reach loopback (e.g. an agent in
-a container or on another machine), opt in explicitly by setting
-`NICOTINE_BRIDGE_HOST` before starting Nicotine+ — for WSL, use the Windows
-host's gateway-facing interface:
-
-```bash
+```sh
 NICOTINE_BRIDGE_HOST=0.0.0.0      # all interfaces (only on trusted networks)
 NICOTINE_BRIDGE_HOST=192.168.x.x  # a specific interface
 ```
 
-The MCP server side needs no change: it probes `127.0.0.1`, then the
-WSL gateway IP, then `localhost` automatically (or set `NICOTINE_BRIDGE_URL`
-to pin an exact address).
+The MCP server probes `NICOTINE_BRIDGE_URL` (if set), the WSL Windows host gateway IP (when `/proc/version` indicates WSL), `127.0.0.1:8088`, and `localhost:8088`.
 
 ---
 
-## 🧰 Available MCP Tools
+## Available MCP Tools
 
-Every tool declares MCP 2.3 `ToolAnnotations` (`title`, `read_only_hint`, `destructive_hint`, `idempotent_hint`, `open_world_hint`):
+Every tool declares MCP `ToolAnnotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and supports both legacy `2025-11-25` handshake and modern stateless `2026-07-28` requests via Blood's `pkg/mcp`:
 
 | Tool | Title | Mode | Description |
 | --- | --- | --- | --- |
-| `get_connection_status` | Get Nicotine+ Connection Status | Read-only | Check client connection, username, server address, download folder, and bridge plugin health diagnostics |
-| `search_tracks` | Search Soulseek Tracks | Read-only (Open World) | Search Soulseek with bitrate, format, and free upload slot filters (with `0.6s` early-settle once $\ge 5$ free-slot results arrive) |
-| `auto_find_and_download` | Auto-Find & Download Tracklist | Mutating (Open World) | Heuristic search and automated 3-pass fallback download (`320+ kbps` $\rightarrow$ `192+ kbps` $\rightarrow$ any bitrate) for a tracklist or DJ setlist |
+| `get_connection_status` | Get Connection Status | Read-only | Check client connection, username, server address, download folder, and bridge plugin health diagnostics |
+| `search_tracks` | Search Soulseek Tracks | Read-only (Open World) | Search Soulseek with bitrate, format, and free upload slot filters |
+| `auto_find_and_download` | Auto Find and Download Tracks | Mutating (Open World) | Heuristic search and 4-pass fallback download selection for a tracklist or DJ setlist |
 | `queue_download` | Queue File Download | Idempotent Write | Enqueue a specific file by username and virtual path |
 | `get_downloads_status` | Get Downloads Status | Read-only | List all active, queued, finished, and failed transfers |
-| `clear_finished_downloads` | Clear Finished Downloads | Destructive / Idempotent | Remove completed transfers from the Nicotine+ transfer queue |
-| `install_bridge_plugin` | Install Nicotine+ Bridge Plugin | Idempotent Write | Auto-detect OS/WSL and install & enable the Nicotine+ MCP Bridge plugin |
+| `clear_finished_downloads` | Clear Finished Downloads | Idempotent Write | Remove completed transfers from the Nicotine+ transfer queue |
+| `cancel_download` | Cancel Download | Destructive / Idempotent | Stop and remove one queued or active transfer by `transfer_id` |
+| `install_bridge_plugin` | Install Bridge Plugin | Idempotent Write | Auto-detect OS/WSL and install & enable the embedded Nicotine+ MCP Bridge plugin |
 
 ---
 
-## ⚙️ Customizing Search & Tracklist Lexicon (`lexicon.toml`)
+## Customizing Search & Tracklist Lexicon (`lexicon.toml`)
 
-Default audio extensions, scoring stop-words, and DJ setlist placeholders (`ID - ID`, `TBA`, `Unknown`, etc.) are defined in [`src/nicotine_mcp/lexicon.toml`](src/nicotine_mcp/lexicon.toml).
-
-You can override any list locally without modifying code by creating `~/.config/nicotine-mcp/lexicon.toml` (or setting `NICOTINE_MCP_LEXICON=/path/to/lexicon.toml`):
-
-```toml
-[search]
-supported_extensions = ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "aiff"]
-stop_words = ["the", "and", "feat", "ft", "mp3", "flac", "original", "mix"]
-
-[tracklist]
-placeholders = ["id", "id - id", "[id]", "???", "unknown", "tba", "n/a", "unreleased"]
-placeholder_tokens = ["id", "unknown", "???", "tba", "unreleased", "wip"]
-```
+Default audio extensions, scoring stop-words, and DJ setlist placeholders live in [`lexicon.toml`](lexicon.toml) (embedded in [`src/lexicon.blood`](src/lexicon.blood)). Override locally via `~/.config/nicotine-mcp/lexicon.toml` (or `NICOTINE_MCP_LEXICON` / `NICOTINE_MCP_CONFIG`).
 
 ---
 
-## 🏆 Search Ranking & Heuristics
+## Search Ranking & Heuristics
 
-Results are scored and ranked deterministically in [`src/nicotine_mcp/search_helper.py`](src/nicotine_mcp/search_helper.py):
+Scoring and ranking live in [`src/scoring.blood`](src/scoring.blood):
 
 1. **Free upload slot** (+2000 pts bonus, tried before any queued peer)
 2. **Format preference** (+500 pts bonus for exact match, e.g. MP3 or FLAC)
-3. **Target Bitrate** (+300 pts for $\ge 320\text{ kbps}$)
-4. **Transfer Speed** (up to +500 pts proportionally scaled)
-5. **In-Queue Penalty** (heavy penalty for peers with long queues)
+3. **Target bitrate** (+300 pts + `0.3 * bitrate` when `>= min_bitrate`, deficit penalty below)
+4. **Transfer speed** (up to +1000 pts proportionally scaled; -300 pts if 0)
+5. **In-queue penalty** (`-(500 + max(queue_position, 1) * 50)`)
 
 ---
 
-## 🧪 Development & Quality Standards
+## Development
 
-See [`AGENTS.md`](AGENTS.md), [`CONTEXT.md`](CONTEXT.md), and [`CHANGELOG.md`](CHANGELOG.md) for hexagonal architecture boundaries ([ADR 0001](docs/adr/0001-ports-and-adapters-architecture.md)), strict narrow typing (`ty` with 0 `Any`), CRAP score gates ($\le 15.0$), and the automated immutable release workflow.
+See [`AGENTS.md`](AGENTS.md), [`CONTEXT.md`](CONTEXT.md), [`docs/adr/0001-ports-and-adapters-architecture.md`](docs/adr/0001-ports-and-adapters-architecture.md), [`docs/adr/0002-blood-language-migration.md`](docs/adr/0002-blood-language-migration.md), and [`CHANGELOG.md`](CHANGELOG.md).
 
-```bash
-git clone https://github.com/ccombe/nicotine-plus-mcp
-cd nicotine-plus-mcp
-uv sync --all-groups
-
-# Run tasks declared in pyproject.toml ([tool.poe.tasks])
-uv run poe lint
-uv run poe test
-uv run poe build
+```sh
+blood check
+blood lint
+blood test
+blood build -o dist/nicotine-mcp
+python3 -m py_compile plugin/nicotine_mcp_bridge/__init__.py
+python3 -m unittest discover -s plugin/tests
+ruff check plugin
+ruff format --check plugin
 ```
 
 ---
 
-## 📄 License
+## License
 
 [MIT](LICENSE) © [Chris Combe](https://github.com/ccombe)

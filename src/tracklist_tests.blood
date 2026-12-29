@@ -1,0 +1,64 @@
+namespace nicotine_mcp
+
+test "clean_track_query strips markdown links, timestamps, track numbers, and URLs" {
+    assert clean_track_query("[0:31](https://youtube.com/watch?v=123) Midland - Final Credits")
+        == "Midland - Final Credits"
+    assert clean_track_query("1. Daft Punk - One More Time") == "Daft Punk - One More Time"
+    assert clean_track_query("[05:40] Kavinsky - Nightcall") == "Kavinsky - Nightcall"
+    assert clean_track_query("14:30 Hardsoul - Back Together") == "Hardsoul - Back Together"
+    assert clean_track_query("https://youtube.com/watch?v=xyz") == ""
+    assert clean_track_query("ID - ID Artist - Track") == "Artist - Track"
+    assert clean_track_query("ID - ID") == "ID - ID"
+}
+
+test "clean_tracklist_str handles markdown and inline timestamps" {
+    let raw = "[0:31](https://youtube.com/1) Artist1 - Track1 [5:40](https://youtube.com/2) Artist2 - Track2 10:05 Artist3 - Track3"
+    let cleaned = clean_tracklist_str(raw)
+    assert cleaned.len() == 3
+    assert cleaned[0] == "Artist1 - Track1"
+    assert cleaned[1] == "Artist2 - Track2"
+    assert cleaned[2] == "Artist3 - Track3"
+}
+
+test "clean_tracklist_lines parses list of lines" {
+    let lines: Vec<str> = [
+        "[0:31](https://youtube.com/watch?v=123) Midland - Final Credits"
+        "05:40 Lucas Aoki, sone. - Adagio"
+        "10:05 ID - ID"
+    ]
+    let cleaned = clean_tracklist_lines(lines.view_of())
+    assert cleaned.len() == 3
+    assert cleaned[0] == "Midland - Final Credits"
+    assert cleaned[1] == "Lucas Aoki, sone. - Adagio"
+    assert cleaned[2] == "ID - ID"
+}
+
+test "is_placeholder_query detects placeholders and preserves real tracks" {
+    let lex = default_lexicon()
+    assert is_placeholder_query("ID - ID", lex)
+    assert is_placeholder_query("ID-ID", lex)
+    assert is_placeholder_query("[ID] - [ID]", lex)
+    assert is_placeholder_query("??? - ???", lex)
+    assert is_placeholder_query("Unknown - Unknown", lex)
+    assert is_placeholder_query("ID", lex)
+    assert is_placeholder_query("   ", lex)
+    assert is_placeholder_query("", lex)
+    assert is_placeholder_query("TBA", lex)
+    assert is_placeholder_query("TBA - TBA", lex)
+
+    assert !is_placeholder_query("Daft Punk - One More Time", lex)
+    assert !is_placeholder_query("Kavinsky - Nightcall", lex)
+    assert !is_placeholder_query("Justice - Genesis", lex)
+
+    let custom = parse_lexicon_toml(
+        """
+        [tracklist]
+        placeholders = ["unreleased"]
+        placeholder_tokens = ["wip"]
+        """,
+        lex,
+    )
+    assert is_placeholder_query("unreleased", custom)
+    assert is_placeholder_query("WIP - WIP", custom)
+    assert !is_placeholder_query("ID - ID", custom)
+}

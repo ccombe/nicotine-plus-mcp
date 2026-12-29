@@ -6,7 +6,7 @@ clears finished ones from the queue.
 ## Sub-features
 
 - `status-list` returns every transfer with wire-status mapped onto the
-  domain TransferStatusEnum.
+  domain `TransferStatus`.
 - `clear-finished` clears completed transfers and reports the count.
 - `status-vocab` surfaces unknown/failed wire statuses honestly (never as
   queued).
@@ -24,7 +24,7 @@ Preconditions:
   the listing is non-empty.
 
 - **List.** Run
-  `uv run python .cursor/skills/verify-nicotine-mcp/scripts/mcp_stdio.py 'call:get_downloads_status' > "$SCRATCH/artifacts/download-status/list.jsonl"`.
+  `python3 .cursor/skills/verify-nicotine-mcp/scripts/mcp_stdio.py 'call:get_downloads_status' > "$SCRATCH/artifacts/download-status/list.jsonl"`.
   Parsed content is a JSON array; each item has `status` drawn from the
   domain vocabulary (queued/downloading/finished/...), plus `user`,
   `virtual_path`, `progress_percent`.

@@ -4,7 +4,7 @@ This document defines the canonical domain vocabulary and conceptual boundaries 
 
 ---
 
-## 🎵 Domain Terms
+## Domain Terms
 
 ### 1. Peer
 
@@ -20,7 +20,7 @@ A single file returned by a peer in response to a search query. Contains metadat
 
 ### 4. Ranking & Scoring Heuristic
 
-A pure domain calculation that assigns a numerical fitness score to each search candidate based on:
+A pure domain calculation in [`src/scoring.blood`](src/scoring.blood) that assigns a numerical fitness score to each search candidate based on:
 
 - **Keyword matching**: Exact vs partial track name match against the search tokens.
 - **Audio quality**: Bitrate (e.g. 320 kbps MP3 vs lossless FLAC vs low-bitrate rips).
@@ -42,25 +42,25 @@ A sequence of audio track titles (often formatted with timestamps, e.g. `[12:34]
 
 ---
 
-## 🏛️ Architectural Concepts
+## Architectural Concepts
 
-### 1. Outbound Port (`SoulseekClientPort`)
+### 1. Outbound Port (`service SoulseekClient`)
 
-The abstract contract and boundary protocol representing any backend capable of searching the Soulseek network, enqueuing downloads, and reporting transfer statuses.
+The compile-time checked Blood effect service ([`src/ports.blood`](src/ports.blood)) representing any backend capable of searching the Soulseek network, enqueuing downloads, cancelling transfers, clearing completed transfers, and reporting transfer statuses.
 
-### 2. Driven Adapter
+### 2. Driven Adapter (Blood `layer`)
 
-A concrete implementation of `SoulseekClientPort`:
+A concrete Blood `layer` implementing `service SoulseekClient`:
 
-- **Desktop Bridge Adapter**: Communicates over local HTTP REST with the Nicotine+ GUI application bridge plugin.
-- **Mock Adapter**: In-memory, deterministic implementation used for fast offline unit testing.
+- **Desktop Bridge Layer (`DesktopBridge`)**: Communicates over local HTTP REST (`pkg/http` `Client`) with the Python Nicotine+ GUI bridge plugin.
+- **Mock Layer (`MockSoulseek`)**: In-memory, deterministic implementation backed by `MockBackend` (`Shared<Mutex<MockState>>`) for fast offline testing.
 
-> A Headless Adapter (direct embedded daemon, no desktop GUI) is a planned future backend;
-> it is intentionally not implemented yet and `NICOTINE_BACKEND=headless` is rejected by the factory.
+> A Headless Adapter (direct embedded daemon, no desktop GUI) is intentionally not implemented;
+> `NICOTINE_BACKEND=headless` is rejected by `resolve_backend`.
 
 ### 3. Driving Adapter
 
 An inbound interface that accepts commands from clients and invokes the core domain:
 
-- **MCP Server**: Exposes Model Context Protocol tools over STDIO, SSE, or Streamable HTTP.
-- **CLI Entrypoint**: Command-line interface with argument and environment variable parsing.
+- **MCP Server ([`src/server.blood`](src/server.blood))**: Exposes all 8 Model Context Protocol tools via `pkg/mcp` over `stdio`, stateless `streamable-http`, or legacy `sse`.
+- **CLI Entrypoint ([`src/main.blood`](src/main.blood))**: Parses subcommands (`install-plugin`, `doctor`, `snippet`) and global flags / `NICOTINE_*` environment variables.

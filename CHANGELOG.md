@@ -5,6 +5,14 @@ All notable changes to `nicotine-plus-mcp` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-29
+
+### Changed
+
+- **Converted MCP server & CLI to Blood (`v0.0.26`)**: Rewrote `server`, `engine`, `scoring`, `tracklist`, `lexicon`, `rate_limiter` (using `pkg/cache`), `ports` (`service SoulseekClient`), `bridge` (`layer DesktopBridge` via `pkg/http`), `mock` (`layer MockSoulseek`), `install_plugin`, CLI entrypoint, and test suite in Blood (`package.blood`, `src/*.blood`), compiling to a standalone ~3.4 MB native executable with zero Python runtime dependency on the server side.
+- **Embedded Python bridge plugin**: Moved the Nicotine+ desktop plugin verbatim to `plugin/nicotine_mcp_bridge/` (Nicotine+ requires Python `BasePlugin` subclasses), embedded both files into `src/plugin_assets.blood` with a byte-for-byte parity test, and added a zero-dependency stdlib `unittest` suite (`plugin/tests/`) plus standalone Ruff config (`plugin/ruff.toml`).
+- **Updated transports & docs**: Implemented `stdio` (`pkg/mcp.stdio`), stateless `streamable-http` (`http.App`), and legacy `sse` (`http.Exchange` + `http.SseHub`); added `docs/adr/0002-blood-language-migration.md`; updated `AGENTS.md`, `CONTEXT.md`, `README.md`, CI/CD workflows, and `.cursor/skills/verify-nicotine-mcp/`.
+
 ## [0.9.0] - 2026-11-23
 
 ### Added

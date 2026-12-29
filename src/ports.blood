@@ -1,0 +1,12 @@
+/// Outbound hexagonal port for Soulseek client backends (ADR 0001).
+namespace nicotine_mcp
+
+/// Secondary (outbound) port contract implemented by `DesktopBridge` and `MockSoulseek`.
+pub service SoulseekClient {
+    fn get_connection_status() -> ConnectionStatus fails { BridgeError }
+    fn search(query: str, timeout_seconds: f64) -> Vec<SearchResultItem> fails { BridgeError }
+    fn enqueue_download(user: str, virtual_path: str, size_bytes: i64) -> str fails { BridgeError }
+    fn get_downloads_status() -> Vec<DownloadStatusItem> fails { BridgeError }
+    fn clear_downloads() -> i64 fails { BridgeError }
+    fn cancel_download(transfer_id: str) -> CancelDownloadResponse fails { BridgeError }
+}

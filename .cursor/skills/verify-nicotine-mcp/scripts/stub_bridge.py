@@ -132,6 +132,20 @@ def _dispatch_post(path: str, body: dict[str, object]) -> tuple[int, object]:
         return 200, {"success": True, "message": "Enqueued"}
     if path == "/clear_finished":
         return 200, {"success": True, "cleared_count": len(STATE["downloads"])}
+    if path == "/cancel":
+        tid = str(body.get("transfer_id", ""))
+        before = len(STATE["downloads"])
+        STATE["downloads"] = [
+            d
+            for d in STATE["downloads"]
+            if f"{d.get('user', '')}:{d.get('virtual_path', '')}" != tid
+        ]
+        ok = len(STATE["downloads"]) != before
+        return 200, {
+            "success": ok,
+            "transfer_id": tid,
+            "message": f"Cancelled '{tid}'" if ok else f"No transfer '{tid}' found",
+        }
     return 404, {"error": "Not found"}
 
 

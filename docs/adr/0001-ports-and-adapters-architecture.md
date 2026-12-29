@@ -1,6 +1,6 @@
 # ADR 0001: Ports and Adapters (Hexagonal Architecture) for Soulseek Client Backends
 
-- **Status**: Accepted
+- **Status**: Accepted *(superseded in implementation language by [ADR 0002](0002-blood-language-migration.md) — hexagonal port/adapters are now implemented in Blood via `service SoulseekClient` and `layer DesktopBridge` / `layer MockSoulseek`)*
 - **Date**: 2026-08-22
 - **Deciders**: Engineering / Antigravity
 

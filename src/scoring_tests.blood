@@ -1,0 +1,197 @@
+namespace nicotine_mcp
+
+priv fn make_sample_results() -> Vec<SearchResultItem> {
+    [
+        SearchResultItem {
+            user: "user_slow"
+            virtual_path: "Music\\Rock\\Track1.mp3"
+            filename: "Track1.mp3"
+            folder: "Music\\Rock"
+            size_bytes: 10_000_000
+            extension: "mp3"
+            bitrate_kbps: .Some(320)
+            has_free_slot: false
+            queue_position: 12
+            upload_speed_bps: 50_000
+        }
+        SearchResultItem {
+            user: "user_fast_free"
+            virtual_path: "Music\\Rock\\Track1.mp3"
+            filename: "Track1.mp3"
+            folder: "Music\\Rock"
+            size_bytes: 10_000_000
+            extension: "mp3"
+            bitrate_kbps: .Some(320)
+            has_free_slot: true
+            queue_position: 0
+            upload_speed_bps: 5_000_000
+        }
+        SearchResultItem {
+            user: "user_low_quality"
+            virtual_path: "Music\\Rock\\Track1.mp3"
+            filename: "Track1.mp3"
+            folder: "Music\\Rock"
+            size_bytes: 4_000_000
+            extension: "mp3"
+            bitrate_kbps: .Some(128)
+            has_free_slot: true
+            queue_position: 0
+            upload_speed_bps: 2_000_000
+        }
+        SearchResultItem {
+            user: "user_flac"
+            virtual_path: "Music\\Rock\\Track1.flac"
+            filename: "Track1.flac"
+            folder: "Music\\Rock"
+            size_bytes: 35_000_000
+            extension: "flac"
+            sample_rate_hz: .Some(44100)
+            bit_depth: .Some(16)
+            has_free_slot: true
+            queue_position: 0
+            upload_speed_bps: 4_000_000
+        }
+        SearchResultItem {
+            user: "user_private"
+            virtual_path: "Private\\Track1.mp3"
+            filename: "Track1.mp3"
+            folder: "Private"
+            size_bytes: 10_000_000
+            extension: "mp3"
+            bitrate_kbps: .Some(320)
+            has_free_slot: true
+            queue_position: 0
+            upload_speed_bps: 5_000_000
+            is_private: true
+        }
+    ]
+}
+
+priv fn test_item(user: str, filename: str, ext: str, br: Option<i64>, free: bool, q: i64, speed: i64) -> SearchResultItem {
+    SearchResultItem {
+        user: user.clone()
+        virtual_path: "Music/$filename"
+        filename: filename.clone()
+        folder: "Music"
+        size_bytes: 5_000_000
+        extension: ext.clone()
+        bitrate_kbps: br
+        has_free_slot: free
+        queue_position: q
+        upload_speed_bps: speed
+    }
+}
+
+test "score_search_result private, flac, bitrate penalty, and preference" {
+    let priv_item = SearchResultItem {
+        user: "p"
+        virtual_path: "a"
+        filename: "a.mp3"
+        folder: ""
+        size_bytes: 100
+        extension: "mp3"
+        is_private: true
+    }
+    assert score_search_result(priv_item) == -100000.0
+
+    let flac = SearchResultItem {
+        user: "u"
+        virtual_path: "a"
+        filename: "a.flac"
+        folder: ""
+        size_bytes: 100
+        extension: "flac"
+        bit_depth: .Some(24)
+        has_free_slot: true
+        queue_position: 0
+        upload_speed_bps: 1_000_000
+    }
+    assert score_search_result(flac, .None, .Some("flac")) > 2000.0
+
+    let low = test_item("u", "a.mp3", "mp3", .Some(128), false, 0, 0)
+    let perfect = test_item("u", "a.mp3", "mp3", .Some(320), true, 0, 0)
+    assert score_search_result(low, .Some(320)) < score_search_result(perfect, .Some(320))
+
+    let queued_flac = test_item("u_flac", "a.flac", "flac", .None, false, 2, 0)
+    let q_score = score_search_result(queued_flac, .None, .Some("mp3"))
+    assert q_score > -100000.0 && q_score < 0.0
+
+    let mp3_free = test_item("u_mp3", "a.mp3", "mp3", .Some(320), true, 0, 1_000_000)
+    let flac_free = test_item("u_flac", "a.flac", "flac", .None, true, 0, 1_000_000)
+    assert score_search_result(mp3_free, .None, .Some("mp3"))
+        > score_search_result(flac_free, .None, .Some("mp3"))
+}
+
+test "filter_and_rank_results filters, sorts descending, and never mutates input" {
+    let samples = make_sample_results()
+    let max_br_res = filter_and_rank_results(samples.view_of(), .Some(SearchFilter { max_bitrate: .Some(256) }))
+    for r in max_br_res {
+        if r.bitrate_kbps is .Some(br) { assert br <= 256 }
+    }
+
+    let free_res = filter_and_rank_results(samples.view_of(), .Some(SearchFilter { require_free_slot: true }))
+    for r in free_res {
+        assert r.has_free_slot || r.queue_position == 0
+    }
+
+    let max_q_res = filter_and_rank_results(samples.view_of(), .Some(SearchFilter { max_queue: .Some(5) }))
+    for r in max_q_res {
+        assert r.queue_position <= 5
+    }
+
+    let wav_res = filter_and_rank_results(samples.view_of(), .Some(SearchFilter { preferred_format: .Some("wav") }))
+    let found_fast = false
+    for r in wav_res {
+        if r.user == "user_fast_free" { found_fast = true }
+    }
+    assert found_fast
+
+    // Immutability & descending sort
+    let items: Vec<SearchResultItem> = [
+        test_item("weak", "song.mp3", "mp3", .Some(128), false, 9, 500_000)
+        test_item("strong", "song.mp3", "mp3", .Some(320), true, 0, 500_000)
+    ]
+    let ranked = filter_and_rank_results(items.view_of(), .Some(SearchFilter { min_bitrate: .None }), .None, false, .Some("song"))
+    assert ranked.len() == 2
+    assert ranked[0].user == "strong"
+    assert ranked[0].score > ranked[1].score
+    assert items[0].score == 0.0
+    assert items[1].score == 0.0
+
+    // Exact bitrate boundary (>= min_bitrate)
+    let boundary: Vec<SearchResultItem> = [
+        test_item("peer1", "song.mp3", "mp3", .Some(320), true, 0, 500_000)
+        test_item("peer2", "song.mp3", "mp3", .Some(319), true, 0, 500_000)
+    ]
+    let b_ranked = filter_and_rank_results(boundary.view_of(), .Some(SearchFilter { min_bitrate: .Some(320) }))
+    assert b_ranked.len() == 1
+    assert b_ranked[0].user == "peer1"
+    assert b_ranked[0].score > 0.0
+
+    // All 7 default supported extensions pass without preference
+    let exts: Vec<str> = ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav"]
+    for ext in exts {
+        let single: Vec<SearchResultItem> = [test_item("u", "song.$ext", ext, .Some(320), true, 0, 500_000)]
+        assert filter_and_rank_results(single.view_of(), .Some(SearchFilter { min_bitrate: .None })).len() == 1
+    }
+}
+
+test "select_best_candidate handles empty, quality fallback, free-slot priority, and score reason" {
+    let (empty_best, empty_reason) = select_best_candidate([])
+    assert empty_best is .None
+    assert empty_reason.contains("No suitable search results")
+
+    let low_only: Vec<SearchResultItem> = [test_item("low", "a.mp3", "mp3", .Some(128), true, 0, 100_000)]
+    let (fb, _) = select_best_candidate(low_only.view_of(), .Some(320))
+    let .Some(fb_item) = fb else { assert false; return }
+    assert fb_item.user == "low"
+
+    let mix: Vec<SearchResultItem> = [
+        test_item("queued_user", "b.mp3", "mp3", .Some(320), false, 5, 10_000_000)
+        test_item("free_user", "a.mp3", "mp3", .Some(128), true, 0, 100_000)
+    ]
+    let (best, reason) = select_best_candidate(mix.view_of(), .None, .Some("mp3"))
+    let .Some(chosen) = best else { assert false; return }
+    assert chosen.user == "free_user"
+    assert reason.contains("Score: ${chosen.score}")
+}

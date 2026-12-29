@@ -1,0 +1,22 @@
+namespace nicotine_mcp
+
+test "MockSoulseek tracks live active_downloads_count and supports cancel" {
+    let backend = MockBackend.new(MockState {})
+    defer backend.release()
+    provide { MockSoulseek(backend) } {
+        let _ = SoulseekClient.enqueue_download("u", "Music/a.mp3", 1)?
+        let _ = SoulseekClient.enqueue_download("u2", "Music/b.mp3", 2)?
+        assert SoulseekClient.get_connection_status()?.active_downloads_count == 2
+
+        let c1 = SoulseekClient.cancel_download("u:Music/a.mp3")?
+        assert c1.success
+        assert SoulseekClient.get_downloads_status()?.len() == 1
+
+        let c_miss = SoulseekClient.cancel_download("missing:nope.mp3")?
+        assert !c_miss.success
+
+        let cleared = SoulseekClient.clear_downloads()?
+        assert cleared == 1
+        assert SoulseekClient.get_connection_status()?.active_downloads_count == 0
+    }
+}

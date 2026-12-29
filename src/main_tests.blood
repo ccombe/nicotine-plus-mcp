@@ -1,0 +1,52 @@
+namespace nicotine_mcp
+
+test "parse_cli_args supports subcommands, flags, env defaults, and validation" {
+    assert parse_cli_args([]) is .Serve { transport: "stdio", host: "127.0.0.1", port: 8000u16 }
+    assert parse_cli_args(["install-plugin"]) is .InstallPlugin
+    assert parse_cli_args(["doctor"]) is .Doctor
+    assert parse_cli_args(["snippet", "--client", "cursor"]) is .Snippet { client: "cursor" }
+    assert parse_cli_args(["-t", "sse", "-H", "0.0.0.0", "-p", "9090"])
+        is .Serve { transport: "sse", host: "0.0.0.0", port: 9090u16 }
+    assert parse_cli_args([], "streamable-http", "127.0.0.1", 8123u16)
+        is .Serve { transport: "streamable-http", host: "127.0.0.1", port: 8123u16 }
+    assert parse_cli_args(["--version"]) is .ShowVersion
+    assert parse_cli_args(["--help"]) is .Help
+    assert parse_cli_args(["--transport", "bogus"]) is .UsageError { .. }
+    assert parse_cli_args(["--port", "abc"]) is .UsageError { .. }
+}
+
+test "resolve_backend accepts bridge and mock and rejects unknown values" {
+    assert resolve_backend(.None) == .Ok("bridge")
+    assert resolve_backend(.Some("mock")) == .Ok("mock")
+    assert resolve_backend(.Some("BRIDGE")) == .Ok("bridge")
+    assert resolve_backend(.Some("headless")) is .Err(_)
+}
+
+test "format_snippet produces valid JSON for claude and cursor" {
+    let cursor = format_snippet("cursor")
+    let c_bv = std.bytes.of_str(cursor)
+    let c_cur = std.json.Cursor.new(c_bv.view_of())
+    assert c_cur.kind()? is .Object
+    assert cursor.contains("\"--transport\", \"stdio\"")
+
+    let claude = format_snippet("claude")
+    let cl_bv = std.bytes.of_str(claude)
+    let cl_cur = std.json.Cursor.new(cl_bv.view_of())
+    assert cl_cur.kind()? is .Object
+    assert claude.contains("\"args\": []")
+}
+
+test "format_doctor_report includes status markers and recommendation" {
+    let diag = BridgeDiagnostics {
+        bridge_responding: true
+        plugin_installed: true
+        plugin_enabled: true
+        plugins_dir: "/mock/plugins"
+        config_path: "/mock/config"
+        recommendation: "All good"
+    }
+    let report = format_doctor_report(diag)
+    assert report.contains("Nicotine+ MCP Bridge Diagnostics")
+    assert report.contains("Bridge Responding: ✅ YES")
+    assert report.contains("All good")
+}

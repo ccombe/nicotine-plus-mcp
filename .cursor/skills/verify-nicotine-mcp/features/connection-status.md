@@ -26,7 +26,7 @@ Preconditions:
 - Scratch artifacts dir exists.
 
 - **Connected status.** Run
-  `uv run python .cursor/skills/verify-nicotine-mcp/scripts/mcp_stdio.py 'call:get_connection_status' > "$SCRATCH/artifacts/connection-status/transcript.jsonl"`.
+  `python3 .cursor/skills/verify-nicotine-mcp/scripts/mcp_stdio.py 'call:get_connection_status' > "$SCRATCH/artifacts/connection-status/transcript.jsonl"`.
   The response `content[0].text` parses as JSON with `"connected": true`,
   `"username": "verify_user"`, and no `bridge_diagnostics` key.
 - **Bridge seam proof.** Grep `$SCRATCH/bridge-log.jsonl` for
@@ -41,12 +41,12 @@ Preconditions:
 
 - Stub bridge still running and URL exported.
 
-- Run `uv run nicotine-mcp doctor | tee "$SCRATCH/artifacts/connection-status/doctor.txt"`.
-  Output contains `Bridge Responding: YES`.
+- Run `./dist/nicotine-mcp doctor | tee "$SCRATCH/artifacts/connection-status/doctor.txt"`.
+  Output contains `Bridge Responding: ✅ YES`.
 - Offline check: unset `NICOTINE_BRIDGE_URL`, point it at a dead port
   (e.g. `http://127.0.0.1:1`), rerun — output contains `Bridge Responding:
-  NO`. Restore the correct URL afterwards.
-- Run `uv run nicotine-mcp snippet --client cursor` — exit code 0, stdout is
+  ❌ NO`. Restore the correct URL afterwards.
+- Run `./dist/nicotine-mcp snippet --client cursor` — exit code 0, stdout is
   JSON with an `mcpServers` object.
 
 ## Gotchas

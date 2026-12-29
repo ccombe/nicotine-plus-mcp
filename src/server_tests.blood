@@ -1,0 +1,177 @@
+namespace nicotine_mcp
+
+priv fn feed_and_take(mut session: mcp.Session, mut engine: NicotineEngine, json_line: str) -> Vec<str> needs { SoulseekClient, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.Client } {
+    let bv = std.bytes.of_str(json_line)
+    if session.feed(bv.view_of()) is .Some(.CallTool(call)) {
+        let cid = call.id
+        let res = dispatch_tool_call(mut engine, call)
+        let _ = session.reply_tool(cid, move res)
+    }
+    let frames = session.take_outbound()
+    let out: Vec<str> = []
+    for f in move frames { out.push(f.bytes.into_str_lossy()) }
+    out
+}
+
+priv fn extract_tool_text(frame_json: str) -> str {
+    let bv = std.bytes.of_str(frame_json)
+    let c = std.json.Cursor.new(bv.view_of())
+    let .Some(res) = (c.opt_field("result") ?? .None) else { return "" }
+    let .Some(content) = (res.opt_field("content") ?? .None) else { return "" }
+    let iter = content
+    let .Some(first) = (iter.next_elem() ?? .None) else { return "" }
+    (first.opt_str("text") ?? .None) ?? ""
+}
+
+test "MCP catalog registers all 8 tools with annotations" {
+    let catalog = build_catalog()?
+    let tools = catalog.tools()
+    assert tools.len() == 8
+    let names: Set<str> = Set.new()
+    for t in tools {
+        assert t.annotations.is_some()
+        let _ = names.insert(t.name.clone())
+    }
+    assert names.contains("search_tracks")
+    assert names.contains("auto_find_and_download")
+    assert names.contains("queue_download")
+    assert names.contains("get_downloads_status")
+    assert names.contains("clear_finished_downloads")
+    assert names.contains("cancel_download")
+    assert names.contains("get_connection_status")
+    assert names.contains("install_bridge_plugin")
+}
+
+test "MCP session handles legacy 2025-11-25 handshake and all core tools" {
+    let backend = MockBackend.new(MockState {
+        connected: true
+        username: "test_user"
+        mock_results: [
+            SearchResultItem {
+                user: "peer_high"
+                virtual_path: "Music/Track.mp3"
+                filename: "Track.mp3"
+                folder: "Music"
+                size_bytes: 10_000_000
+                extension: "mp3"
+                bitrate_kbps: .Some(320)
+                has_free_slot: true
+                queue_position: 0
+                upload_speed_bps: 800_000
+            }
+            SearchResultItem {
+                user: "peer_low"
+                virtual_path: "Music/Track_128.mp3"
+                filename: "Track_128.mp3"
+                folder: "Music"
+                size_bytes: 4_000_000
+                extension: "mp3"
+                bitrate_kbps: .Some(128)
+                has_free_slot: true
+                queue_position: 0
+                upload_speed_bps: 200_000
+            }
+        ]
+    })
+    defer backend.release()
+
+    provide {
+        std.sys.Clock.Fixed
+        std.sys.Random.Fixed
+        std.sys.Env.Test
+        std.sys.MemFs()
+        std.sys.Stdio.Null
+        http.Client.Stub(.empty())
+        MockSoulseek(backend)
+    } {
+        let engine = NicotineEngine.with_components(
+            fast_rate_limiter(),
+            SearchResultCache.new()?,
+            default_lexicon(),
+        )
+        let session = build_session()?
+
+        let init_out = feed_and_take(
+            mut session,
+            mut engine,
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}"#,
+        )
+        assert init_out.len() == 1
+        assert init_out[0].contains("nicotine-plus-mcp")
+
+        let _ = feed_and_take(mut session, mut engine, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+
+        let list_out = feed_and_take(mut session, mut engine, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#)
+        assert list_out.len() == 1
+        assert list_out[0].contains("cancel_download")
+        assert list_out[0].contains("readOnlyHint")
+
+        // get_connection_status
+        let status_out = feed_and_take(mut session, mut engine, r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_connection_status","arguments":{}}}"#)
+        let status_text = extract_tool_text(status_out[0])
+        assert status_text.contains("\"connected\":true")
+        assert status_text.contains("test_user")
+
+        // search_tracks default min_bitrate_kbps=320 filters out 128kbps
+        let s1 = feed_and_take(mut session, mut engine, r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_tracks","arguments":{"query":"Track"}}}"#)
+        let s1_text = extract_tool_text(s1[0])
+        assert s1_text.contains("peer_high")
+        assert !s1_text.contains("peer_low")
+
+        // Explicit min_bitrate_kbps: null disables bitrate floor and includes 128kbps
+        let s2 = feed_and_take(mut session, mut engine, r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"search_tracks","arguments":{"query":"Track","min_bitrate_kbps":null}}}"#)
+        let s2_text = extract_tool_text(s2[0])
+        assert s2_text.contains("peer_high")
+        assert s2_text.contains("peer_low")
+
+        // queue_download -> get_downloads_status -> cancel_download -> clear_finished_downloads
+        let q_out = feed_and_take(mut session, mut engine, r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"queue_download","arguments":{"user":"peer_high","virtual_path":"Music/Track.mp3","size_bytes":10000000}}}"#)
+        assert extract_tool_text(q_out[0]).contains("\"success\":true")
+
+        let dl_out = feed_and_take(mut session, mut engine, r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_downloads_status","arguments":{}}}"#)
+        assert extract_tool_text(dl_out[0]).contains("peer_high:Music/Track.mp3")
+
+        let c_out = feed_and_take(mut session, mut engine, r#"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"cancel_download","arguments":{"transfer_id":"peer_high:Music/Track.mp3"}}}"#)
+        assert extract_tool_text(c_out[0]).contains("\"success\":true")
+
+        let cl_out = feed_and_take(mut session, mut engine, r#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"clear_finished_downloads","arguments":{}}}"#)
+        assert extract_tool_text(cl_out[0]).contains("\"cleared_count\":0")
+
+        // auto_find_and_download
+        let af_out = feed_and_take(mut session, mut engine, r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"auto_find_and_download","arguments":{"queries":["Track","ID - ID"]}}}"#)
+        let af_text = extract_tool_text(af_out[0])
+        assert af_text.contains("\"matched\":true")
+        assert af_text.contains("Placeholder query")
+    }
+}
+
+test "MCP disconnected get_connection_status injects diagnostics" {
+    let backend = MockBackend.new(MockState { connected: false, username: "" })
+    defer backend.release()
+
+    provide {
+        std.sys.Clock.Fixed
+        std.sys.Random.Fixed
+        std.sys.Env.Test
+        std.sys.MemFs()
+        std.sys.Stdio.Null
+        http.Client.Stub(.empty())
+        MockSoulseek(backend)
+    } {
+        let engine = NicotineEngine.with_components(
+            fast_rate_limiter(),
+            SearchResultCache.new()?,
+            default_lexicon(),
+        )
+        let session = build_session()?
+        let out = feed_and_take(
+            mut session,
+            mut engine,
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_connection_status","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#,
+        )
+        let text = extract_tool_text(out[0])
+        assert text.contains("\"connected\":false")
+        assert text.contains("bridge_diagnostics")
+        assert text.contains("actionable_feedback")
+    }
+}

@@ -1,0 +1,51 @@
+namespace nicotine_mcp
+
+test "bundled lexicon matches lexicon.toml on disk" {
+    provide { std.sys.SystemFs } {
+        let disk = std.sys.Fs.read_text("lexicon.toml")?
+        assert disk == "${BUNDLED_LEXICON_TOML}\n"
+    }
+}
+
+test "default lexicon contains expected extensions and placeholders" {
+    let lex = default_lexicon()
+    assert lex.supported_extensions.contains("mp3")
+    assert lex.supported_extensions.contains("flac")
+    assert lex.supported_extensions.contains("wav")
+    assert !lex.is_lossy_extension("flac")
+    assert lex.is_lossy_extension("mp3")
+    assert lex.stop_words.contains("the")
+    assert lex.placeholders.contains("id - id")
+    assert lex.placeholder_tokens.contains("tba")
+}
+
+test "load_lexicon applies TOML overrides and falls back on missing or invalid files" {
+    provide { std.sys.MemFs(), std.sys.Env.Test } {
+        let defaults = default_lexicon()
+        assert load_lexicon(.Some("/missing.toml")) == defaults
+
+        std.sys.write_text(
+            "/custom.toml",
+            """
+            [search]
+            supported_extensions = ["mp3", "aiff"]
+            stop_words = ["remix"]
+            [tracklist]
+            placeholders = ["unreleased"]
+            placeholder_tokens = ["wip"]
+            """,
+        )?
+        std.sys.Env.Test.set("NICOTINE_MCP_LEXICON", "/custom.toml")
+        let custom = load_lexicon()
+        assert custom.supported_extensions.len() == 2
+        assert custom.supported_extensions.contains("mp3")
+        assert custom.supported_extensions.contains("aiff")
+        assert custom.stop_words.len() == 1
+        assert custom.stop_words.contains("remix")
+        assert custom.placeholders.contains("unreleased")
+        assert custom.placeholder_tokens.contains("wip")
+
+        std.sys.write_text("/bad.toml", "[[[not valid toml")?
+        assert load_lexicon(.Some("/bad.toml")) == defaults
+    }
+}

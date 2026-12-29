@@ -1,0 +1,277 @@
+/// Tracklist and DJ setlist parsing, sanitization, and placeholder detection.
+namespace nicotine_mcp
+
+priv fn is_ascii_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+priv fn is_alpha_or_digit(b: u8) -> bool {
+    is_digit(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+/// Scans a timestamp matching `\d+(?::\d+){1,2}` starting at `start`.
+/// If `require_two_digit_tail` is true, each `:DD` group must have exactly 2 digits.
+/// Returns the exclusive end index on match, or `start` if no match.
+priv fn scan_timestamp(bytes: [u8], start: u64, require_two_digit_tail: bool) -> u64 {
+    let i = start
+    while i < bytes.len() && is_digit(bytes[i]) { i += 1 }
+    if i == start { return start }
+
+    let groups: u64 = 0
+    while groups < 2 && i < bytes.len() && bytes[i] == ':' {
+        let gstart = i + 1
+        let j = gstart
+        while j < bytes.len() && is_digit(bytes[j]) { j += 1 }
+        let glen = j - gstart
+        if glen == 0 { break }
+        if require_two_digit_tail && glen != 2 { break }
+        i = j
+        groups += 1
+    }
+    if groups >= 1 { i } else { start }
+}
+
+/// Replaces `[\d+(?::\d+){1,2}](...)` markdown timestamp links with `replacement`.
+priv fn replace_md_timestamp_links(s: str, replacement: str) -> str from {} {
+    let bv = std.bytes.of_str(s)
+    let bs = bv.view_of()
+    let out = std.bytes.Bytes.with_capacity(bs.len())
+    let i: u64 = 0
+    while i < bs.len() {
+        if bs[i] == '[' {
+            let ts_end = scan_timestamp(bs, i + 1, false)
+            if ts_end > i + 1 && ts_end + 1 < bs.len() && bs[ts_end] == ']' && bs[ts_end + 1] == '(' {
+                let close = ts_end + 2
+                while close < bs.len() && bs[close] != ')' { close += 1 }
+                if close < bs.len() && bs[close] == ')' {
+                    out.push_str(replacement)
+                    i = close + 1
+                    continue
+                }
+            }
+        }
+        out.push_byte(bs[i])
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// Strips `http://...` and `https://...` URLs up to the next ASCII whitespace.
+priv fn strip_urls(s: str) -> str from {} {
+    let bv = std.bytes.of_str(s)
+    let bs = bv.view_of()
+    let out = std.bytes.Bytes.with_capacity(bs.len())
+    let i: u64 = 0
+    while i < bs.len() {
+        let is_http = i + 7 <= bs.len() && s[i..(i + 7)] == "http://"
+        let is_https = i + 8 <= bs.len() && s[i..(i + 8)] == "https://"
+        if is_http || is_https {
+            while i < bs.len() && !is_ascii_ws(bs[i]) { i += 1 }
+            continue
+        }
+        out.push_byte(bs[i])
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// Replaces `[\d+(?::\d+){1,2}]` bracketed timestamps with `replacement`.
+priv fn replace_bracket_timestamps(s: str, replacement: str) -> str from {} {
+    let bv = std.bytes.of_str(s)
+    let bs = bv.view_of()
+    let out = std.bytes.Bytes.with_capacity(bs.len())
+    let i: u64 = 0
+    while i < bs.len() {
+        if bs[i] == '[' {
+            let ts_end = scan_timestamp(bs, i + 1, false)
+            if ts_end > i + 1 && ts_end < bs.len() && bs[ts_end] == ']' {
+                out.push_str(replacement)
+                i = ts_end + 1
+                continue
+            }
+        }
+        out.push_byte(bs[i])
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// Strips a leading timestamp (`^\s*\d+(?::\d+){1,2}\s*`).
+priv fn strip_leading_timestamp(s: str) -> str from {} {
+    let bv = std.bytes.of_str(s)
+    let bs = bv.view_of()
+    let i: u64 = 0
+    while i < bs.len() && is_ascii_ws(bs[i]) { i += 1 }
+    let ts_end = scan_timestamp(bs, i, false)
+    if ts_end == i { return s.clone() }
+    while ts_end < bs.len() && is_ascii_ws(bs[ts_end]) { ts_end += 1 }
+    s[ts_end..bs.len()].clone()
+}
+
+/// Replaces standalone inline timestamps (`(?:\s|^)\d+(?::\d{2}){1,2}(?=\s|$)`) with `"\n"`.
+priv fn replace_inline_timestamps(s: str) -> str from {} {
+    let bv = std.bytes.of_str(s)
+    let bs = bv.view_of()
+    let out = std.bytes.Bytes.with_capacity(bs.len())
+    let i: u64 = 0
+    while i < bs.len() {
+        let prev_ok = i == 0 || is_ascii_ws(bs[i - 1])
+        if prev_ok && is_digit(bs[i]) {
+            let ts_end = scan_timestamp(bs, i, true)
+            let next_ok = ts_end == bs.len() || is_ascii_ws(bs[ts_end])
+            if ts_end > i && next_ok {
+                out.push_byte('\n')
+                i = ts_end
+                continue
+            }
+        }
+        out.push_byte(bs[i])
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// Strips leading track numbering (`^\s*[\d\.\-\)\#]+\s*`).
+priv fn strip_leading_track_num(s: str) -> str from {} {
+    let bv = std.bytes.of_str(s)
+    let bs = bv.view_of()
+    let i: u64 = 0
+    while i < bs.len() && is_ascii_ws(bs[i]) { i += 1 }
+    let start = i
+    while i < bs.len() {
+        let b = bs[i]
+        if is_digit(b) || b == '.' || b == '-' || b == ')' || b == '#' {
+            i += 1
+        } else {
+            break
+        }
+    }
+    if i == start { return s.clone() }
+    while i < bs.len() && is_ascii_ws(bs[i]) { i += 1 }
+    s[i..bs.len()].clone()
+}
+
+priv fn match_id_token(bs: [u8], pos: u64) -> u64 {
+    if pos + 2 <= bs.len()
+        && std.text.ascii_lower(bs[pos]) == 'i'
+        && std.text.ascii_lower(bs[pos + 1]) == 'd'
+    {
+        return pos + 2
+    }
+    if pos + 4 <= bs.len()
+        && bs[pos] == '['
+        && std.text.ascii_lower(bs[pos + 1]) == 'i'
+        && std.text.ascii_lower(bs[pos + 2]) == 'd'
+        && bs[pos + 3] == ']'
+    {
+        return pos + 4
+    }
+    pos
+}
+
+/// If `s` begins with `ID` / `[ID]` / `ID - ID` followed by whitespace and an alphanumeric
+/// track title character, strips that prefix while leaving standalone `"ID - ID"` intact.
+priv fn strip_id_prefix_if_followed_by_title(s: str) -> str from {} {
+    let bv = std.bytes.of_str(s)
+    let bs = bv.view_of()
+    let p = match_id_token(bs, 0)
+    if p == 0 { return s.clone() }
+
+    let q = p
+    while q < bs.len() && is_ascii_ws(bs[q]) { q += 1 }
+    if q < bs.len() && bs[q] == '-' {
+        q += 1
+        while q < bs.len() && is_ascii_ws(bs[q]) { q += 1 }
+        let p2 = match_id_token(bs, q)
+        if p2 > q {
+            p = p2
+        }
+    }
+
+    let ws_end = p
+    while ws_end < bs.len() && is_ascii_ws(bs[ws_end]) { ws_end += 1 }
+    if ws_end > p && ws_end < bs.len() && is_alpha_or_digit(bs[ws_end]) {
+        return s[ws_end..bs.len()].clone()
+    }
+    s.clone()
+}
+
+priv fn is_in_byte_set(b: u8, chars: str) -> bool {
+    for i in 0..chars.len() {
+        if chars.byte(i) == b { return true }
+    }
+    false
+}
+
+/// Trims leading and trailing ASCII bytes present in `chars`.
+pub fn trim_ascii_chars(s: str, chars: str) -> str from {} {
+    let bv = std.bytes.of_str(s)
+    let bs = bv.view_of()
+    let start: u64 = 0
+    while start < bs.len() && is_in_byte_set(bs[start], chars) { start += 1 }
+    let end: u64 = bs.len()
+    while end > start && is_in_byte_set(bs[end - 1], chars) { end -= 1 }
+    s[start..end].clone()
+}
+
+/// Cleans a single track query by stripping URLs, timestamps, markdown links,
+/// leading track numbers, and leading `ID` prefixes before a real track title.
+pub fn clean_track_query(raw_query: str) -> str {
+    if raw_query.is_empty() { return "" }
+    let s = replace_md_timestamp_links(raw_query, "")
+    s = strip_urls(s)
+    s = replace_bracket_timestamps(s, "")
+    s = strip_leading_timestamp(s)
+    s = strip_leading_track_num(s)
+    s = strip_id_prefix_if_followed_by_title(s)
+    trim_ascii_chars(s, " \t\n\r-_,")
+}
+
+/// Parses a raw tracklist string containing timestamps or markdown links into track queries.
+pub fn clean_tracklist_str(raw_input: str) -> Vec<str> {
+    if raw_input.is_empty() { return [] }
+    let text = replace_md_timestamp_links(raw_input, "\n")
+    text = strip_urls(text)
+    text = replace_bracket_timestamps(text, "\n")
+    text = replace_inline_timestamps(text)
+
+    let out: Vec<str> = []
+    for line in text.lines() {
+        let cleaned = clean_track_query(line)
+        if !cleaned.is_empty() {
+            out.push(move cleaned)
+        }
+    }
+    out
+}
+
+/// Parses a list of tracklist lines into cleaned track queries.
+priv fn clean_tracklist_lines(lines: [str]) -> Vec<str> {
+    if lines.is_empty() { return [] }
+    let owned: Vec<str> = []
+    for ln in lines { owned.push(ln.clone()) }
+    clean_tracklist_str(std.text.join(owned, "\n"))
+}
+
+/// Reports whether `query` is an unidentified setlist placeholder such as `"ID - ID"` or `"TBA"`.
+pub fn is_placeholder_query(query: str, lex: SearchLexicon) -> bool {
+    let cleaned = std.text.ascii_lower_str(query.trim())
+    if cleaned.is_empty() || lex.placeholders.contains(cleaned) {
+        return true
+    }
+    let parts = cleaned.split("-")
+    let non_empty: u64 = 0
+    for raw in parts {
+        let p = trim_ascii_chars(raw, " [](){}-_")
+        if p.is_empty() { continue }
+        non_empty += 1
+        if !lex.placeholder_tokens.contains(p) {
+            return false
+        }
+    }
+    non_empty > 0
+}

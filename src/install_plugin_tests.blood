@@ -1,0 +1,114 @@
+namespace nicotine_mcp
+
+test "embedded plugin assets match plugin/nicotine_mcp_bridge byte-for-byte" {
+    provide { std.sys.SystemFs } {
+        let info = std.sys.Fs.read_text("plugin/nicotine_mcp_bridge/PLUGININFO")?
+        let init = std.sys.Fs.read_text("plugin/nicotine_mcp_bridge/__init__.py")?
+        assert info == PLUGIN_INFO_CONTENT
+        assert init == PLUGIN_INIT_PY_CONTENT
+    }
+}
+
+test "wsl_windows_plugins_dir skips system folders and prefers nicotine profile" {
+    provide { std.sys.MemFs() } {
+        assert wsl_windows_plugins_dir("/missing") is .None
+        std.sys.Fs.make_dir_all("/Users/Public")?
+        assert wsl_windows_plugins_dir("/Users") is .None
+
+        std.sys.Fs.make_dir_all("/Users/alice")?
+        assert wsl_windows_plugins_dir("/Users") == .Some("/Users/alice/AppData/Roaming/nicotine/plugins")
+
+        std.sys.Fs.make_dir_all("/Users/bob/AppData/Roaming/nicotine")?
+        assert wsl_windows_plugins_dir("/Users") == .Some("/Users/bob/AppData/Roaming/nicotine/plugins")
+    }
+}
+
+test "get_nicotine_plugins_dir_for and config path handle Linux, macOS, and Windows" {
+    provide { std.sys.MemFs(), std.sys.Env.Test } {
+        std.sys.Env.Test.unset("XDG_DATA_HOME")
+        std.sys.Env.Test.unset("XDG_CONFIG_HOME")
+        assert get_nicotine_plugins_dir_for(.Linux, "/home/u") == "/home/u/.local/share/nicotine/plugins"
+        assert get_nicotine_config_path_for(.Linux, "/home/u") == "/home/u/.config/nicotine/config"
+
+        std.sys.Env.Test.set("XDG_DATA_HOME", "/xdg/data")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/xdg/cfg")
+        assert get_nicotine_plugins_dir_for(.Linux, "/home/u") == "/xdg/data/nicotine/plugins"
+        assert get_nicotine_config_path_for(.Linux, "/home/u") == "/xdg/cfg/nicotine/config"
+
+        assert get_nicotine_plugins_dir_for(.MacOs, "/Users/u")
+            == "/Users/u/Library/Application Support/nicotine/plugins"
+        assert get_nicotine_config_path_for(.MacOs, "/Users/u")
+            == "/Users/u/Library/Application Support/nicotine/config"
+
+        std.sys.Env.Test.unset("APPDATA")
+        assert get_nicotine_plugins_dir_for(.Windows, "C:/Users/u")
+            == "C:/Users/u/AppData/Roaming/nicotine/plugins"
+        std.sys.Env.Test.set("APPDATA", "D:/Roaming")
+        assert get_nicotine_plugins_dir_for(.Windows, "C:/Users/u")
+            == "D:/Roaming/nicotine/plugins"
+    }
+}
+
+test "resolve_existing_config handles flat file and nested config dir" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/base")?
+        assert resolve_existing_config("/base") is .None
+
+        std.sys.write_text("/base/config", "x")?
+        assert resolve_existing_config("/base") == .Some("/base/config")
+        std.sys.Fs.remove("/base/config")?
+
+        std.sys.Fs.make_dir_all("/base/config")?
+        assert resolve_existing_config("/base") == .Some("/base/config/config")
+        std.sys.write_text("/base/config/config", "y")?
+        assert resolve_existing_config("/base") == .Some("/base/config/config")
+    }
+}
+
+test "config plugin enablement injects and updates [plugins] section" {
+    let empty_cfg = "[server]\nlogin = test\n"
+    assert !is_plugin_enabled_in_config_text(empty_cfg)
+    let injected = inject_or_update_plugins_section(empty_cfg)
+    assert is_plugin_enabled_in_config_text(injected)
+    assert injected.contains("enable = True")
+
+    let existing = "[plugins]\nenable = False\nenabled = ['other_plugin']\n"
+    assert !is_plugin_enabled_in_config_text(existing)
+    let updated = inject_or_update_plugins_section(existing)
+    assert is_plugin_enabled_in_config_text(updated)
+    assert updated.contains("other_plugin")
+    assert updated.contains("enable = True")
+}
+
+test "install_plugin_to writes embedded files and enables plugin in config" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/nic")?
+        std.sys.write_text("/nic/config", "[server]\nlogin = dj\n")?
+
+        let installed = install_plugin_to("/nic/plugins", "/nic/config")?
+        assert installed == "/nic/plugins/nicotine_mcp_bridge"
+        assert std.sys.Fs.read_text("/nic/plugins/nicotine_mcp_bridge/PLUGININFO")? == PLUGIN_INFO_CONTENT
+        assert std.sys.Fs.read_text("/nic/plugins/nicotine_mcp_bridge/__init__.py")? == PLUGIN_INIT_PY_CONTENT
+        assert is_plugin_enabled_in_config("/nic/config")
+    }
+}
+
+test "build_diagnostic_recommendation covers all 5 states" {
+    assert build_diagnostic_recommendation(false, false, false, "/p", .None).contains("NOT installed")
+    assert build_diagnostic_recommendation(false, true, false, "/p", .None).contains("not active in config")
+    assert build_diagnostic_recommendation(false, true, true, "/p", .None).contains("not responding on port 8088")
+    assert build_diagnostic_recommendation(
+        true,
+        true,
+        true,
+        "/p",
+        .Some(BridgeProbeStatus { connected: .Some(false) }),
+    ).contains("currently offline")
+    assert build_diagnostic_recommendation(
+        true,
+        true,
+        true,
+        "/p",
+        .Some(BridgeProbeStatus { connected: .Some(true), username: .Some("dj"), active_downloads_count: .Some(2) }),
+    ).contains("online and connected")
+}

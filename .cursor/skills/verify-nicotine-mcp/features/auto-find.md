@@ -25,7 +25,7 @@ Preconditions:
 - The stub answers every search with the two Nightcall candidates.
 
 - **Batch end-to-end.** Run
-  `uv run python .cursor/skills/verify-nicotine-mcp/scripts/mcp_stdio.py 'call:auto_find_and_download:{"queries":["Kavinsky - Nightcall","ID - ID"],"auto_queue":true}' > "$SCRATCH/artifacts/auto-find/batch.jsonl"`.
+  `python3 .cursor/skills/verify-nicotine-mcp/scripts/mcp_stdio.py 'call:auto_find_and_download:{"queries":["Kavinsky - Nightcall","ID - ID"],"auto_queue":true}' > "$SCRATCH/artifacts/auto-find/batch.jsonl"`.
   Parse `content[0].text` as JSON array with TWO selections preserving order:
   - index 0: `matched == true`, `download_enqueued == true`,
     `selected_file.user == "peer_alpha"`, non-empty `selection_reason`;

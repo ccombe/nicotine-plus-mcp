@@ -1,9 +1,0 @@
-# Strict Astral ty Static Type Checker Configuration
-
-[environment]
-python-version = "3.11"
-python-platform = "all"
-extra-paths = ["tests/_stubs"]
-
-[rules]
-all = "error"
