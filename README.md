@@ -161,6 +161,9 @@ blood lint
 blood test
 blood build -o dist/nicotine-mcp
 python3 -m py_compile plugin/nicotine_mcp_bridge/__init__.py
+python3 -m unittest discover -s plugin/tests
+ruff check plugin
+ruff format --check plugin
 ```
 
 ---
