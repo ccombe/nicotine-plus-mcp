@@ -377,12 +377,13 @@ class TestPluginRuntime(unittest.TestCase):
     def test_plugin_search_response_short_circuits_when_idle(self) -> None:
         """When no MCP search is active, _on_file_search_response returns immediately."""
         instance = _make_plugin_instance()
+        self.assertEqual(instance._search_listeners, [])
 
         class _ExplodingMsg:
             def __getattr__(self, name: str) -> Any:
                 raise AssertionError(f"Unexpected attribute access while idle: {name}")
 
-        instance._on_file_search_response(_ExplodingMsg())
+        self.assertIsNone(instance._on_file_search_response(_ExplodingMsg()))
 
     def test_plugin_perform_search_early_settle(self) -> None:
         """perform_search exits early once enough free-slot results arrive."""
