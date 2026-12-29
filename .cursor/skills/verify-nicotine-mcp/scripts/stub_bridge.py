@@ -136,7 +136,9 @@ def _dispatch_post(path: str, body: dict[str, object]) -> tuple[int, object]:
         tid = str(body.get("transfer_id", ""))
         before = len(STATE["downloads"])
         STATE["downloads"] = [
-            d for d in STATE["downloads"] if f"{d.get('user', '')}:{d.get('virtual_path', '')}" != tid
+            d
+            for d in STATE["downloads"]
+            if f"{d.get('user', '')}:{d.get('virtual_path', '')}" != tid
         ]
         ok = len(STATE["downloads"]) != before
         return 200, {
