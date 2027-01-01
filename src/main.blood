@@ -247,6 +247,7 @@ pub fn main() -> u8 {
         try {
             provide {
                 http.DnsLookup
+                tls.Disabled
                 http.ClientFetch(fetch_cfg)
                 http.SseHub.Memory(http.SseHubConfig {})
             } {
