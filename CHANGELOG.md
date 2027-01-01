@@ -5,6 +5,14 @@ All notable changes to `nicotine-plus-mcp` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2027-01-01
+
+### Changed
+
+- **Upgraded Blood toolchain to `0.0.30`**: Updated `package.blood` (`toolchain: "0.0.30"`, required `source: .Blood` on `Grant` entries, direct `tls` dep) and locked all 10 dependencies in `package.lock` to `v0.0.30` (`c28f09053cb2`).
+- **Provided `tls.Disabled` for local IPC**: Wired `tls.Disabled` alongside `http.ClientFetch` in `src/main.blood` (required by Blood `0.0.27+` for `http.ClientFetch`).
+- **Updated docs**: Updated `README.md` for Blood `0.0.30`, the Clang 18+ / Apple Clang 17+ requirement on non-Windows AArch64, and the ~2.2 MB standalone binary size.
+
 ## [0.10.0] - 2026-12-29
 
 ### Changed

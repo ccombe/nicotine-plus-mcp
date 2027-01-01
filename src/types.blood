@@ -2,7 +2,7 @@
 namespace nicotine_mcp
 
 /// Package semantic version (kept in sync with `package.blood` and `CHANGELOG.md`).
-pub const VERSION: str = "0.10.0"
+pub const VERSION: str = "0.10.1"
 
 /// Error raised when communication with the Nicotine+ desktop bridge fails.
 @derive(Eq, Show)

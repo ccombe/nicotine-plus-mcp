@@ -2,9 +2,9 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/ccombe/nicotine-plus-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/ccombe/nicotine-plus-mcp/actions/workflows/ci.yml)
-[![Language: Blood](https://img.shields.io/badge/Blood-v0.0.26-crimson.svg)](https://github.com/anomalyco/blood)
+[![Language: Blood](https://img.shields.io/badge/Blood-v0.0.30-crimson.svg)](https://github.com/anomalyco/blood)
 
-A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server written in **[Blood](https://github.com/anomalyco/blood)** (`v0.0.26`) that compiles to a standalone ~3.4 MB native executable and lets AI assistants search, rank, and download music directly through your running **Nicotine+** Soulseek desktop client.
+A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server written in **[Blood](https://github.com/anomalyco/blood)** (`v0.0.30`) that compiles to a standalone ~2.2 MB native executable and lets AI assistants search, rank, and download music directly through your running **Nicotine+** Soulseek desktop client.
 
 > [!NOTE]
 > Only the tiny Nicotine+ desktop bridge plugin ([`plugin/nicotine_mcp_bridge/`](plugin/nicotine_mcp_bridge/)) remains Python, because Nicotine+ is a Python/GTK application that loads Python `BasePlugin` subclasses. Both plugin files are embedded verbatim inside [`src/plugin_assets.blood`](src/plugin_assets.blood), so the native `nicotine-mcp` binary is completely self-contained.
@@ -52,7 +52,7 @@ flowchart LR
 
 - **Nicotine+** ≥ 3.3 installed, running, and logged in to Soulseek (<https://nicotine-plus.org>)
 - **Zero Python prerequisites** to run the MCP server binary.
-- To build from source: **Blood `0.0.26`** and **Clang 16+**.
+- To build from source: **Blood `0.0.30`** and **Clang 16+** (**Clang 18+** or **Apple Clang 17+** on non-Windows AArch64).
 
 ---
 
